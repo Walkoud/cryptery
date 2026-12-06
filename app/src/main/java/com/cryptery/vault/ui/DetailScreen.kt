@@ -185,7 +185,19 @@ fun DetailScreen(
                         if (current.width > 0) append(" • ${current.width}×${current.height}")
                         if (current.isVideo) append(" • ${formatDuration(current.durationMs)}")
                         append(" • ")
-                        append(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(current.addedAt)))
+                        append(
+                            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                                .format(Date(current.dateMs))
+                        )
+                        if (current.takenAt > 0L &&
+                            kotlin.math.abs(current.addedAt - current.takenAt) > 86_400_000L
+                        ) {
+                            append(" · importé le ")
+                            append(
+                                SimpleDateFormat("dd/MM/yy", Locale.getDefault())
+                                    .format(Date(current.addedAt))
+                            )
+                        }
                     },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

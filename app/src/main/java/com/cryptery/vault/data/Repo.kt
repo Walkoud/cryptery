@@ -226,6 +226,36 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
         }
     }
 
+    /** Renomme un tag partout dans le coffre. */
+    suspend fun renameTag(old: String, new: String) {
+        val from = old.trim()
+        val to = new.trim()
+        if (from.isEmpty() || to.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.tags.none { it.equals(from, true) }) {
+                    item
+                } else {
+                    val tags = item.tags.map { if (it.equals(from, true)) to else it }.distinct()
+                    item.copy(tags = tags)
+                }
+            })
+        }
+    }
+
+    /** Retire un tag de tous les medias. */
+    suspend fun deleteTag(tag: String) {
+        val target = tag.trim()
+        if (target.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.tags.any { it.equals(target, true) }) {
+                    item.copy(tags = item.tags.filterNot { it.equals(target, true) })
+                } else item
+            })
+        }
+    }
+
     suspend fun deleteAlbum(id: String) {
         meta.update { data ->
             data.copy(

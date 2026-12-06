@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -79,6 +81,7 @@ fun GalleryScreen(
     albumName: String?,
     personName: String?,
     selection: Set<String>,
+    gridState: LazyGridState = rememberLazyGridState(),
     onFiltersChange: (Filters) -> Unit,
     onToggleSelect: (String) -> Unit,
     onSetSelected: (String, Boolean) -> Unit,
@@ -334,6 +337,7 @@ fun GalleryScreen(
             )
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 104.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

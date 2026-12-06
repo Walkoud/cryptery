@@ -18,7 +18,8 @@ réseau n'est possible : le manifeste ne demande **même pas la permission INTER
 | Montage vidéo | Fusion de plusieurs vidéos, rognage, découpe (split), réordonnancement — rendu local via Media3 Transformer |
 | Tags | Ajout / retrait en masse sur la sélection |
 | Description | Par média, ou appliquée à toute la sélection (remplacer ou ajouter) |
-| Albums | Création, renommage, suppression ; plusieurs albums par média |
+| Albums | Création, renommage, suppression ; plusieurs albums par média. Onglet **Tags** : chaque tag devient un album automatique |
+| Dates | Date d'origine conservée (EXIF, MediaStore, métadonnées vidéo) et utilisée pour le tri et l'affichage |
 | Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
 | Filtres avancés | Type (images seules / vidéos seules), tags inclus, **tags exclus**, **personnes exclues**, tri |
 | Sélection multiple | Appui long, puis glisser le doigt sur les voisins ; « Tout sélectionner » sur le résultat filtré |
@@ -116,6 +117,17 @@ sélection existe, un appui coche/décoche.
   un nouvel album ;
 * **Supprimer** : supprime les groupes (les médias restent dans le coffre).
 
+## Albums et albums de tags
+
+L'onglet Albums a deux volets (onglets en haut) :
+
+* **Albums** : les collections manuelles. Le bouton « ＋ Nouvel album » est en haut de la
+  liste, toujours visible même avec des dizaines d'albums (et en pied fixe dans le
+  sélecteur d'album des dialogues, y compris dans l'assistant d'après-import) ;
+* **Tags** : **chaque tag est un album automatique** (vignette de couverture, nombre de
+  médias, tri par nombre). Un tap ouvre la galerie filtrée sur ce tag ; le menu ⋮ permet
+  de renommer le tag partout dans le coffre ou de le retirer de tous les médias.
+
 ## Éditeur vidéo
 
 Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est sélectionnée) ou
@@ -125,6 +137,8 @@ Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est s�
   réordonnables avec ↑ ↓.
 * **Aperçu en direct** : chaque extrait affiche l'image de la vidéo à l'instant où se trouve
   le curseur manipulé (début ou fin), décodée à la volée depuis le coffre (débounce 70 ms).
+  **Un tap sur cette vignette lit la vidéo** (depuis le début de l'extrait) dans une fenêtre
+  de lecture.
 * **Rognage** : deux curseurs par extrait. **Découpe** (✂) : la fenêtre de coupe montre
   l'image exacte du point de coupe ; on valide, puis on retire une moitié ou on réordonne.
 * **Fusion** : rendu local (Media3 Transformer) avec ré-encodage H.264/AAC, puis le
@@ -223,8 +237,14 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
   affichée et badge « Filtres (1) ».
 * **Aperçu de coupe** : éditeur ouvert sur une vidéo → vignette d'aperçu à l'instant du
   curseur, puis « Couper » → « Image à 0:01 » dans la fenêtre de découpe.
-* **Albums** : bouton « Nouvel album » toujours visible en haut de la liste (et pied de
-  liste fixe dans le sélecteur d'album, quel que soit le nombre d'albums).
+* **Albums** : bouton « Nouvel album » toujours visible en haut de la liste ; dans
+  l'assistant d'après-import, « ＋ Nouvel album… » est le **premier** élément du menu.
+  Onglet **Tags** : le tag « vacances… » apparaît comme album automatique (6 médias) et
+  l'ouvrir filtre la galerie (6 / 10).
+* **Dates d'origine** : une photo dont l'EXIF indique 2019 est affichée
+  « 04/05/2019 12:34 · importé le 06/12/26 » et se range à sa place chronologique.
+* **Aperçu de l'éditeur** : un tap sur la vignette ouvre « Lecture · … » avec le lecteur.
+* **Défilement** : après lecture d'un média, le retour conserve la position de la grille.
 * **Visages multi-sélection** : seuil à 0,84 + « Regrouper à nouveau » → 4 personnes ;
   appui long sur deux d'entre elles → barre d'actions (« 2 personnes sélectionnées »,
   « 2 médias concernés ») ; « Fusionner » → 3 personnes.

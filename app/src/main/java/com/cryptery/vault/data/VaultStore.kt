@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
@@ -16,6 +17,9 @@ import com.cryptery.vault.crypto.VaultReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import javax.crypto.SecretKey
 
@@ -135,6 +139,10 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
         }
         thumb?.let { saveThumb(id, it) }
 
+        // Date d'origine (prise de vue) plutôt que date d'import : EXIF, puis
+        // métadonnées du fournisseur (MediaStore), puis métadonnées vidéo.
+        val takenAt = originalDate(uri, dest, kind)
+
         MediaItem(
             id = id,
             name = fileName,
@@ -142,10 +150,108 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
             kind = kind,
             size = plainSize,
             addedAt = System.currentTimeMillis(),
+            takenAt = takenAt,
             width = width,
             height = height,
             durationMs = duration
         )
+    }
+
+    /**
+     * Récupère la date de création d'origine du média :
+     * 1) EXIF DateTimeOriginal (images), 2) MediaStore DATE_TAKEN/DATE_MODIFIED, 3) vidéo.
+     */
+    private fun originalDate(uri: Uri, dest: File, kind: String): Long {
+        if (kind == "image") {
+            try {
+                VaultIo.input(dest, key).use { stream ->
+                    val exif = ExifInterface(stream)
+                    val text = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+                        ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+                    val offset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
+                    if (!text.isNullOrBlank()) {
+                        val sdf = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+                        sdf.timeZone = parseOffset(offset) ?: TimeZone.getDefault()
+                        val parsed = try {
+                            sdf.parse(text)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        val time = parsed?.time ?: 0L
+                        if (time > 0L) return time
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        try {
+            val cols = arrayOf(
+                MediaStore.MediaColumns.DATE_TAKEN,
+                MediaStore.MediaColumns.DATE_MODIFIED,
+                MediaStore.MediaColumns.DATE_ADDED
+            )
+            ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val taken = c.getLong(0)
+                    if (taken > 0L) return taken
+                    val modified = c.getLong(1)
+                    if (modified > 0L) return modified * 1000L
+                    val added = c.getLong(2)
+                    if (added > 0L) return added * 1000L
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (kind == "video") {
+            try {
+                videoDate(dest)?.let { return it }
+            } catch (_: Exception) {
+            }
+        }
+        return 0L
+    }
+
+    private fun parseOffset(offset: String?): TimeZone? {
+        if (offset.isNullOrBlank()) return null
+        return try {
+            // Format EXIF : "+02:00"
+            val sign = if (offset.startsWith("-")) -1 else 1
+            val clean = offset.removePrefix("+").removePrefix("-")
+            val parts = clean.split(":")
+            val hours = parts.getOrNull(0)?.toIntOrNull() ?: return null
+            val minutes = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            val millis = sign * ((hours * 60 + minutes) * 60_000)
+            TimeZone.getTimeZone("GMT") .also { it.rawOffset = millis }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun videoDate(file: File): Long? {
+        val retriever = MediaMetadataRetriever()
+        var ds: MediaDataSource? = null
+        try {
+            ds = dataSource(file)
+            retriever.setDataSource(ds)
+            val text = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)
+                ?: return null
+            val sdf = SimpleDateFormat("yyyyMMdd'T'HHmmss.SSS'Z'", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            return sdf.parse(text)?.time
+        } catch (e: Exception) {
+            return null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+            try {
+                ds?.close()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun defaultExtension(kind: String, mime: String): String = when {
@@ -209,6 +315,7 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
                 kind = kind,
                 size = size,
                 addedAt = System.currentTimeMillis(),
+                takenAt = System.currentTimeMillis(),
                 width = width,
                 height = height,
                 durationMs = duration,

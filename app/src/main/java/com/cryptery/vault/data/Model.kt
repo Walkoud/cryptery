@@ -13,6 +13,8 @@ data class MediaItem(
     val kind: String,               // "image" | "video"
     val size: Long,
     val addedAt: Long,
+    /** Date de prise de vue / création d'origine (0 si inconnue). */
+    val takenAt: Long = 0L,
     val width: Int = 0,
     val height: Int = 0,
     val durationMs: Long = 0L,
@@ -22,6 +24,9 @@ data class MediaItem(
     val facesAnalyzed: Boolean = false
 ) {
     val isVideo: Boolean get() = kind == "video"
+
+    /** Date affichée et utilisée pour le tri : date d'origine si connue, sinon import. */
+    val dateMs: Long get() = if (takenAt > 0L) takenAt else addedAt
 }
 
 @Serializable
@@ -226,8 +231,8 @@ object Search {
         for (item in items) hay[item.id] = fold(haystack(item, data, albumNames, personNames))
         val filtered = items.filter { matches(it, filters, data, hay[it.id] ?: "") }
         return when (filters.sort) {
-            SortOrder.DATE_DESC -> filtered.sortedByDescending { it.addedAt }
-            SortOrder.DATE_ASC -> filtered.sortedBy { it.addedAt }
+            SortOrder.DATE_DESC -> filtered.sortedByDescending { it.dateMs }
+            SortOrder.DATE_ASC -> filtered.sortedBy { it.dateMs }
             SortOrder.NAME_ASC -> filtered.sortedBy { it.name.lowercase() }
             SortOrder.SIZE_DESC -> filtered.sortedByDescending { it.size }
         }

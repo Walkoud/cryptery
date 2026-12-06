@@ -14,9 +14,14 @@ import com.cryptery.vault.data.Repo
 
 /** Lecture vidéo en flux déchiffré, sans fichier temporaire en clair. */
 @Composable
-fun VaultVideoPlayer(repo: Repo, mediaId: String, modifier: Modifier = Modifier) {
+fun VaultVideoPlayer(
+    repo: Repo,
+    mediaId: String,
+    modifier: Modifier = Modifier,
+    startPositionMs: Long = 0L
+) {
     val context = LocalContext.current
-    val player = remember(mediaId) {
+    val player = remember(mediaId, startPositionMs) {
         val factory = DefaultMediaSourceFactory(
             VaultDataSourceFactory { id -> repo.reader(id) }
         )
@@ -26,6 +31,7 @@ fun VaultVideoPlayer(repo: Repo, mediaId: String, modifier: Modifier = Modifier)
             .apply {
                 setMediaItem(ExoMediaItem.fromUri("vault://media/$mediaId"))
                 prepare()
+                if (startPositionMs > 0L) seekTo(startPositionMs)
                 playWhenReady = true
             }
     }

@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -87,6 +88,8 @@ sealed interface AppDialog {
     data class NewAlbum(val ids: Set<String>) : AppDialog
     data class RenameMedia(val id: String) : AppDialog
     data class RenameAlbum(val id: String) : AppDialog
+    data class RenameTag(val tag: String) : AppDialog
+    data class DeleteTag(val tag: String) : AppDialog
     data class DeleteItems(val ids: Set<String>) : AppDialog
     data class DeleteAlbum(val id: String) : AppDialog
     data class PersonMenu(val id: String) : AppDialog
@@ -111,6 +114,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     var dialog by remember { mutableStateOf<AppDialog?>(null) }
     var menu by remember { mutableStateOf(false) }
     var currentPin by remember { mutableStateOf("") }
+    // Conserve la position de défilement de la galerie quand on ouvre/ferme un média.
+    val galleryGridState = rememberLazyGridState()
     var editorClips by remember { mutableStateOf<List<EditClip>?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -172,7 +177,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     }
 
     val videoSelection = remember(data, selected) {
-        data.items.filter { it.id in selected && it.isVideo }.sortedBy { it.addedAt }
+        data.items.filter { it.id in selected && it.isVideo }.sortedBy { it.dateMs }
     }
     val editor = editorClips
     if (editor != null) {
@@ -404,7 +409,13 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         },
                         onRename = { dialog = AppDialog.RenameAlbum(it) },
                         onDelete = { dialog = AppDialog.DeleteAlbum(it) },
-                        onCreate = { dialog = AppDialog.NewAlbum(emptySet()) }
+                        onCreate = { dialog = AppDialog.NewAlbum(emptySet()) },
+                        onOpenTag = { tag ->
+                            filters = filters.copy(tags = setOf(tag))
+                            tab = 1
+                        },
+                        onRenameTag = { dialog = AppDialog.RenameTag(it) },
+                        onDeleteTag = { dialog = AppDialog.DeleteTag(it) }
                     )
 
                     1 -> GalleryScreen(
@@ -417,6 +428,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         albumName = albumName,
                         personName = personName,
                         selection = selected,
+                        gridState = galleryGridState,
                         onFiltersChange = { filters = it },
                         onToggleSelect = { id ->
                             selected = if (selected.contains(id)) selected - id else selected + id
@@ -561,6 +573,39 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                 if (detailId != null && d.ids.contains(detailId)) detailId = null
                 selected = emptySet()
                 scope.launch { repo.deleteItems(d.ids) }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.RenameTag -> TextPromptDialog(
+            title = "Renommer le tag",
+            label = "Nouveau nom",
+            initial = d.tag,
+            onConfirm = { name ->
+                scope.launch {
+                    if (name.isNotBlank()) repo.renameTag(d.tag, name)
+                }
+                if (filters.tags.contains(d.tag)) {
+                    filters = filters.copy(
+                        tags = filters.tags - d.tag + (if (name.isNotBlank()) name.trim() else d.tag)
+                    )
+                }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.DeleteTag -> ConfirmDialog(
+            title = "Supprimer le tag « ${d.tag} » ?",
+            text = "Le tag sera retiré de tous les médias. Les médias eux-mêmes ne sont pas " +
+                "supprimés.",
+            confirmLabel = "Supprimer",
+            onConfirm = {
+                scope.launch { repo.deleteTag(d.tag) }
+                if (filters.tags.contains(d.tag)) {
+                    filters = filters.copy(tags = filters.tags - d.tag)
+                }
                 dialog = null
             },
             onDismiss = { dialog = null }

@@ -131,6 +131,16 @@ fun PostImportDialog(
                         )
                     }
                     DropdownMenu(expanded = albumMenu, onDismissRequest = { albumMenu = false }) {
+                        // En premier : toujours visible, meme avec beaucoup d'albums.
+                        DropdownMenuItem(
+                            text = { Text("＋ Nouvel album…", fontSize = 13.sp) },
+                            onClick = {
+                                showNewAlbum = true
+                                albumId = null
+                                albumMenu = false
+                            }
+                        )
+                        androidx.compose.material3.HorizontalDivider()
                         albums.forEach { album ->
                             DropdownMenuItem(
                                 text = { Text(album.name, fontSize = 13.sp) },
@@ -141,14 +151,6 @@ fun PostImportDialog(
                                 }
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Nouvel album…", fontSize = 13.sp) },
-                            onClick = {
-                                showNewAlbum = true
-                                albumId = null
-                                albumMenu = false
-                            }
-                        )
                     }
                 }
                 if (showNewAlbum) {

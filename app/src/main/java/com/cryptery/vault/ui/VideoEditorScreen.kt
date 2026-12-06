@@ -2,6 +2,7 @@ package com.cryptery.vault.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -64,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.cryptery.vault.data.MediaItem
 import com.cryptery.vault.data.Repo
 import com.cryptery.vault.data.formatDuration
+import com.cryptery.vault.media.VaultVideoPlayer
 import com.cryptery.vault.media.VideoComposer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -141,6 +145,7 @@ fun VideoEditorScreen(
     var rendering by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
     var splitTarget by remember { mutableStateOf<EditClip?>(null) }
+    var playingClip by remember { mutableStateOf<EditClip?>(null) }
     // Position de l'aperçu par extrait (suit le curseur manipulé).
     val previewPos = remember { mutableStateMapOf<String, Long>() }
 
@@ -258,7 +263,8 @@ fun VideoEditorScreen(
             item {
                 Text(
                     "Ordre de lecture : du plus ancien au plus récent (modifiable avec ↑ ↓). " +
-                        "Faites glisser un curseur : l'image de gauche montre l'instant choisi. " +
+                        "Faites glisser un curseur : la vignette montre l'instant choisi. Touchez la " +
+                        "vignette pour lire la vidéo. " +
                         "✂ coupe l'extrait à l'endroit sélectionné. La vidéo d'origine n'est pas " +
                         "modifiée : le montage est enregistré comme un nouveau média chiffré.",
                     fontSize = 11.sp,
@@ -273,9 +279,20 @@ fun VideoEditorScreen(
                                 Modifier
                                     .size(width = 104.dp, height = 62.dp)
                                     .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !rendering) { playingClip = clip }
                             ) {
                                 val pos = previewPos[clip.key] ?: clip.startMs
                                 FramePreview(repo, clip.mediaId, pos, Modifier.fillMaxSize())
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = "Lire la vidéo",
+                                    tint = Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .size(26.dp)
+                                        .background(Color(0x88000000), CircleShape)
+                                        .padding(2.dp)
+                                )
                                 Text(
                                     formatDuration(pos),
                                     fontSize = 9.sp,
@@ -373,6 +390,42 @@ fun VideoEditorScreen(
             }
             item { Spacer(Modifier.height(8.dp)) }
         }
+    }
+
+    val playing = playingClip
+    if (playing != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { playingClip = null },
+            title = { Text("Lecture · ${playing.name}") },
+            text = {
+                Column {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black)
+                    ) {
+                        VaultVideoPlayer(
+                            repo = repo,
+                            mediaId = playing.mediaId,
+                            modifier = Modifier.fillMaxSize(),
+                            startPositionMs = playing.startMs
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Lecture depuis ${formatDuration(playing.startMs)} " +
+                            "(début de cet extrait) — les curseurs de rognage ne changent pas.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { playingClip = null }) { Text("Fermer") }
+            }
+        )
     }
 
     val target = splitTarget
