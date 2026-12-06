@@ -137,12 +137,28 @@ enum class KindFilter(val label: String) {
 data class Filters(
     val query: String = "",
     val tags: Set<String> = emptySet(),
+    /** Tags exclus : un média portant l'un de ces tags est écarté. */
+    val excludedTags: Set<String> = emptySet(),
     val albumId: String? = null,
     val personId: String? = null,
+    /** Personnes exclues : un média contenant l'un de ces visages est écarté. */
+    val excludedPersonIds: Set<String> = emptySet(),
     val kind: KindFilter = KindFilter.ALL,
     val sort: SortOrder = SortOrder.DATE_DESC,
     val favoritesOnly: Boolean = false
-)
+) {
+    /** Nombre de filtres actifs (hors tri), pour le badge du bouton « Filtres ». */
+    val activeCount: Int
+        get() = listOf(
+            tags.isNotEmpty(),
+            excludedTags.isNotEmpty(),
+            albumId != null,
+            personId != null,
+            excludedPersonIds.isNotEmpty(),
+            kind != KindFilter.ALL,
+            favoritesOnly
+        ).count { it }
+}
 
 object Search {
 
@@ -181,6 +197,18 @@ object Search {
         if (filters.tags.isNotEmpty()) {
             val lower = item.tags.map { fold(it) }
             if (!filters.tags.all { lower.contains(fold(it)) }) return false
+        }
+        if (filters.excludedTags.isNotEmpty()) {
+            val lower = item.tags.map { fold(it) }
+            if (filters.excludedTags.any { lower.contains(fold(it)) }) return false
+        }
+        if (filters.excludedPersonIds.isNotEmpty()) {
+            val hasExcluded = data.faces.any { face ->
+                face.mediaId == item.id &&
+                    face.personId != null &&
+                    filters.excludedPersonIds.contains(face.personId)
+            }
+            if (hasExcluded) return false
         }
         if (filters.favoritesOnly && item.tags.none { fold(it) == "favori" }) return false
         val q = fold(filters.query).trim()

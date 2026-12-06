@@ -186,4 +186,61 @@ class VaultFormatTest {
             Search.apply(data.items, Filters(query = "camille"), data).map { it.id }
         )
     }
+
+    @Test
+    fun `tags exclus et personnes exclues`() {
+        val data = VaultData(
+            items = listOf(
+                item("1", "a.jpg", tags = listOf("famille", "plage")),
+                item("2", "b.jpg", tags = listOf("plage")),
+                item("3", "c.jpg", tags = listOf("travail"))
+            ),
+            persons = listOf(Person("p1", "Camille", 0)),
+            faces = listOf(
+                com.cryptery.vault.data.FaceRecord(
+                    id = "f1", mediaId = "3", personId = "p1", emb = "", addedAt = 0
+                )
+            )
+        )
+        // Un média portant le tag exclu disparaît, même s'il a le tag inclus.
+        assertEquals(
+            listOf("2"),
+            Search.apply(
+                data.items,
+                Filters(tags = setOf("plage"), excludedTags = setOf("famille")),
+                data
+            ).map { it.id }
+        )
+        // Exclusion d'une personne : ses médias sont retirés.
+        assertEquals(
+            listOf("1", "2"),
+            Search.apply(data.items, Filters(excludedPersonIds = setOf("p1")), data)
+                .map { it.id }
+                .sorted()
+        )
+        // Exclusion insensible aux accents.
+        assertEquals(
+            2,
+            Search.apply(data.items, Filters(excludedTags = setOf("FAMILLE")), data).size
+        )
+    }
+
+    @Test
+    fun `filtre type image ou video`() {
+        val data = VaultData(
+            items = listOf(
+                item("1", "a.jpg"),
+                item("2", "v.mp4", video = true),
+                item("3", "b.jpg")
+            )
+        )
+        assertEquals(
+            listOf("1", "3"),
+            Search.apply(data.items, Filters(kind = KindFilter.IMAGES), data).map { it.id }.sorted()
+        )
+        assertEquals(
+            listOf("2"),
+            Search.apply(data.items, Filters(kind = KindFilter.VIDEOS), data).map { it.id }
+        )
+    }
 }

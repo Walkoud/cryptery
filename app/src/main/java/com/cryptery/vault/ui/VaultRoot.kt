@@ -403,7 +403,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             tab = 1
                         },
                         onRename = { dialog = AppDialog.RenameAlbum(it) },
-                        onDelete = { dialog = AppDialog.DeleteAlbum(it) }
+                        onDelete = { dialog = AppDialog.DeleteAlbum(it) },
+                        onCreate = { dialog = AppDialog.NewAlbum(emptySet()) }
                     )
 
                     1 -> GalleryScreen(
@@ -412,6 +413,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         totalCount = data.items.size,
                         filters = filters,
                         allTags = allTags,
+                        persons = data.persons,
                         albumName = albumName,
                         personName = personName,
                         selection = selected,

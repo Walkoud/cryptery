@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,13 +45,19 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +65,10 @@ import com.cryptery.vault.data.MediaItem
 import com.cryptery.vault.data.Repo
 import com.cryptery.vault.data.formatDuration
 import com.cryptery.vault.media.VideoComposer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /** Un extrait dans le montage : média source + fenêtre [startMs, endMs]. */
@@ -74,6 +84,43 @@ data class EditClip(
 }
 
 private const val MIN_CLIP_MS = 300L
+
+/**
+ * Aperçu d'une image de la vidéo à un instant donné, déchiffrée à la volée.
+ * Débounce court : pendant le glissement, seules quelques images sont décodées.
+ */
+@Composable
+fun FramePreview(
+    repo: Repo,
+    mediaId: String,
+    atMs: Long,
+    modifier: Modifier = Modifier,
+    bucketMs: Long = 150L
+) {
+    val bucket = atMs.coerceAtLeast(0L) / bucketMs
+    val bmp by produceState<ImageBitmap?>(initialValue = null, mediaId, bucket) {
+        delay(70)
+        value = withContext(Dispatchers.IO) {
+            repo.store.videoFrame(mediaId, bucket * bucketMs, precise = true)?.asImageBitmap()
+        }
+    }
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        val image = bmp
+        if (image != null) {
+            androidx.compose.foundation.Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+        }
+    }
+}
 
 /**
  * Éditeur vidéo : réordonner, rogner (trim), couper (split) puis fusionner en une
@@ -94,6 +141,8 @@ fun VideoEditorScreen(
     var rendering by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
     var splitTarget by remember { mutableStateOf<EditClip?>(null) }
+    // Position de l'aperçu par extrait (suit le curseur manipulé).
+    val previewPos = remember { mutableStateMapOf<String, Long>() }
 
     BackHandler(enabled = !rendering) { onClose() }
 
@@ -186,7 +235,11 @@ fun VideoEditorScreen(
                             enabled = clips.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Filled.Movie,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(Modifier.width(8.dp))
                             Text("Fusionner ${clips.size} extrait${if (clips.size > 1) "s" else ""}")
                         }
@@ -205,8 +258,9 @@ fun VideoEditorScreen(
             item {
                 Text(
                     "Ordre de lecture : du plus ancien au plus récent (modifiable avec ↑ ↓). " +
-                        "Rognage avec les deux curseurs, découpe avec ✂. La vidéo d'origine n'est pas modifiée : " +
-                        "le montage est enregistré comme un nouveau média chiffré.",
+                        "Faites glisser un curseur : l'image de gauche montre l'instant choisi. " +
+                        "✂ coupe l'extrait à l'endroit sélectionné. La vidéo d'origine n'est pas " +
+                        "modifiée : le montage est enregistré comme un nouveau média chiffré.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -217,14 +271,20 @@ fun VideoEditorScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier
-                                    .size(width = 54.dp, height = 74.dp)
+                                    .size(width = 104.dp, height = 62.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
                             ) {
-                                val media = itemsById[clip.mediaId]
-                                if (media != null) {
-                                    MediaThumb(repo, media, Modifier.fillMaxSize(), showBadge = false)
-                                }
+                                val pos = previewPos[clip.key] ?: clip.startMs
+                                FramePreview(repo, clip.mediaId, pos, Modifier.fillMaxSize())
+                                Text(
+                                    formatDuration(pos),
+                                    fontSize = 9.sp,
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .background(Color(0x99000000))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
@@ -241,20 +301,36 @@ fun VideoEditorScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { move(index, -1) }, enabled = !rendering && index > 0) {
-                                Icon(Icons.Filled.ArrowUpward, contentDescription = "Monter", modifier = Modifier.size(18.dp))
+                            IconButton(
+                                onClick = { move(index, -1) },
+                                enabled = !rendering && index > 0
+                            ) {
+                                Icon(
+                                    Icons.Filled.ArrowUpward,
+                                    contentDescription = "Monter",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                             IconButton(
                                 onClick = { move(index, 1) },
                                 enabled = !rendering && index < clips.lastIndex
                             ) {
-                                Icon(Icons.Filled.ArrowDownward, contentDescription = "Descendre", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Filled.ArrowDownward,
+                                    contentDescription = "Descendre",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                         RangeSlider(
                             value = clip.startMs.toFloat()..clip.endMs.toFloat(),
                             onValueChange = { range ->
-                                update(clip, range.start.toLong(), range.endInclusive.toLong())
+                                val newStart = range.start.toLong()
+                                val newEnd = range.endInclusive.toLong()
+                                // On suit le curseur qui a bougé pour l'aperçu.
+                                previewPos[clip.key] =
+                                    if (newStart != clip.startMs) newStart else newEnd
+                                update(clip, newStart, newEnd)
                             },
                             valueRange = 0f..clip.durationMs.toFloat().coerceAtLeast(MIN_CLIP_MS.toFloat()),
                             enabled = !rendering && clip.durationMs > MIN_CLIP_MS
@@ -264,7 +340,11 @@ fun VideoEditorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(
-                                onClick = { splitTarget = clip },
+                                onClick = {
+                                    previewPos[clip.key] =
+                                        clip.startMs + clip.clipDurationMs / 2
+                                    splitTarget = clip
+                                },
                                 enabled = !rendering && clip.clipDurationMs > 2 * MIN_CLIP_MS
                             ) {
                                 Icon(
@@ -276,9 +356,7 @@ fun VideoEditorScreen(
                                 Text("Couper", fontSize = 12.sp)
                             }
                             TextButton(
-                                onClick = {
-                                    onClipsChange(clips.filter { it.key != clip.key })
-                                },
+                                onClick = { onClipsChange(clips.filter { it.key != clip.key }) },
                                 enabled = !rendering
                             ) {
                                 Icon(
@@ -300,6 +378,7 @@ fun VideoEditorScreen(
     val target = splitTarget
     if (target != null) {
         SplitDialog(
+            repo = repo,
             clip = target,
             onSplit = { pointMs ->
                 val point = pointMs.coerceIn(
@@ -315,6 +394,7 @@ fun VideoEditorScreen(
                     list.add(index, first)
                     list.add(index + 1, second)
                 }
+                previewPos.remove(target.key)
                 onClipsChange(list)
                 splitTarget = null
             },
@@ -325,6 +405,7 @@ fun VideoEditorScreen(
 
 @Composable
 private fun SplitDialog(
+    repo: Repo,
     clip: EditClip,
     onSplit: (Long) -> Unit,
     onDismiss: () -> Unit
@@ -337,25 +418,47 @@ private fun SplitDialog(
         title = { Text("Couper l'extrait") },
         text = {
             Column {
-                Text(
-                    "Point de coupe : ${formatDuration(position.toLong())}",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                ) {
+                    FramePreview(
+                        repo = repo,
+                        mediaId = clip.mediaId,
+                        atMs = position.toLong(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                    )
+                    Text(
+                        "Image à ${formatDuration(position.toLong())}",
+                        fontSize = 10.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .background(Color(0x99000000))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Slider(
                     value = position,
                     onValueChange = { position = it },
                     valueRange = clip.startMs.toFloat()..clip.endMs.toFloat()
                 )
                 Text(
-                    "Deux extraits seront créés ; réordonnez-les ou retirez-en un.",
+                    "Point de coupe : ${formatDuration(position.toLong())} — faites glisser pour " +
+                        "voir l'image exacte. Deux extraits seront créés ; réordonnez-les ou " +
+                        "retirez-en un.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSplit(position.toLong()) }) { Text("Couper") }
+            TextButton(onClick = { onSplit(position.toLong()) }) { Text("Couper ici") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
     )

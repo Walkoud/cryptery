@@ -20,6 +20,7 @@ réseau n'est possible : le manifeste ne demande **même pas la permission INTER
 | Description | Par média, ou appliquée à toute la sélection (remplacer ou ajouter) |
 | Albums | Création, renommage, suppression ; plusieurs albums par média |
 | Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
+| Filtres avancés | Type (images seules / vidéos seules), tags inclus, **tags exclus**, **personnes exclues**, tri |
 | Sélection multiple | Appui long, puis glisser le doigt sur les voisins ; « Tout sélectionner » sur le résultat filtré |
 | Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité |
 | Personnes | Sélection multiple (appui long) → fusionner des groupes, taguer, ranger en album, supprimer |
@@ -84,6 +85,20 @@ arrive en `ACTION_SEND` / `ACTION_SEND_MULTIPLE`. Comportement :
   l'import se lance automatiquement juste après le déverrouillage ;
 * coffre **ouvert** → import immédiat, avec la barre de progression habituelle.
 
+## Filtres avancés
+
+Le bouton **Filtres** (à côté des puces rapides) ouvre un panneau avec :
+
+* **Type de média** : Tout / Images / Vidéos (recherche limitée à un seul type) ;
+* **Tags inclus** : le média doit avoir tous ces tags ;
+* **Sans ces tags (exclus)** : un média portant l'un de ces tags est écarté — c'est la
+  négation, combinable avec la recherche texte ;
+* **Sans ces personnes (exclues)** : retire les médias où figure un visage sélectionné ;
+* **Tri** : récents, anciens, nom, taille.
+
+Les exclusions actives apparaissent sous forme de puces « ≠ … » retirables d'un tap, et le
+bouton affiche le nombre de filtres actifs. « Tout effacer » remet tout à zéro.
+
 ## Sélections
 
 **Galerie — sélection au glissement :** appui long sur un média puis, sans relâcher, glissez
@@ -108,8 +123,10 @@ Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est s�
 
 * Les clips sont placés **du plus ancien au plus récent** (ordre d'import) et restent
   réordonnables avec ↑ ↓.
-* **Rognage** : deux curseurs par extrait. **Découpe** (✂) : coupe un extrait en deux à
-  l'endroit choisi ; on peut ensuite retirer une moitié ou réordonner.
+* **Aperçu en direct** : chaque extrait affiche l'image de la vidéo à l'instant où se trouve
+  le curseur manipulé (début ou fin), décodée à la volée depuis le coffre (débounce 70 ms).
+* **Rognage** : deux curseurs par extrait. **Découpe** (✂) : la fenêtre de coupe montre
+  l'image exacte du point de coupe ; on valide, puis on retire une moitié ou on réordonne.
 * **Fusion** : rendu local (Media3 Transformer) avec ré-encodage H.264/AAC, puis le
   résultat est **chiffré et ajouté au coffre** sous le nom `Montage_AAAAMMJJ_HHMMSS.mp4`.
   L'original n'est pas modifié.
@@ -202,6 +219,12 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Sélection au glissement** : appui long sur le 1er média puis glissement vers la
   droite → 3 sélectionnés ; depuis une sélection complète (9), le même geste en retire 3
   (6 restants).
+* **Filtres avancés** : exclusion du tag « vacances… » → 3 / 9 médias, puce « ≠ vacances… »
+  affichée et badge « Filtres (1) ».
+* **Aperçu de coupe** : éditeur ouvert sur une vidéo → vignette d'aperçu à l'instant du
+  curseur, puis « Couper » → « Image à 0:01 » dans la fenêtre de découpe.
+* **Albums** : bouton « Nouvel album » toujours visible en haut de la liste (et pied de
+  liste fixe dans le sélecteur d'album, quel que soit le nombre d'albums).
 * **Visages multi-sélection** : seuil à 0,84 + « Regrouper à nouveau » → 4 personnes ;
   appui long sur deux d'entre elles → barre d'actions (« 2 personnes sélectionnées »,
   « 2 médias concernés ») ; « Fusionner » → 3 personnes.

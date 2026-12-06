@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.cryptery.vault.data.Filters
 import com.cryptery.vault.data.KindFilter
 import com.cryptery.vault.data.MediaItem
+import com.cryptery.vault.data.Person
 import com.cryptery.vault.data.Repo
 import com.cryptery.vault.data.SortOrder
 
@@ -74,6 +75,7 @@ fun GalleryScreen(
     totalCount: Int,
     filters: Filters,
     allTags: List<String>,
+    persons: List<Person>,
     albumName: String?,
     personName: String?,
     selection: Set<String>,
@@ -85,6 +87,7 @@ fun GalleryScreen(
     var tagMenu by remember { mutableStateOf(false) }
     var kindMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     // Sélection par glissement : on garde le doigt appuyé, puis on fait glisser
@@ -208,6 +211,16 @@ fun GalleryScreen(
                 }
             }
 
+            AssistChip(
+                onClick = { showFilters = true },
+                label = {
+                    Text(
+                        if (filters.activeCount > 0) "Filtres (${filters.activeCount})" else "Filtres",
+                        fontSize = 12.sp
+                    )
+                }
+            )
+
             if (albumName != null) {
                 InputChip(
                     selected = true,
@@ -236,6 +249,51 @@ fun GalleryScreen(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clickableNoRipple { onFiltersChange(filters.copy(personId = null)) }
+                        )
+                    }
+                )
+            }
+            filters.excludedTags.forEach { tag ->
+                InputChip(
+                    selected = true,
+                    onClick = { onFiltersChange(filters.copy(excludedTags = filters.excludedTags - tag)) },
+                    label = { Text("≠ $tag", fontSize = 12.sp) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Filled.Clear,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickableNoRipple {
+                                    onFiltersChange(filters.copy(excludedTags = filters.excludedTags - tag))
+                                }
+                        )
+                    }
+                )
+            }
+            filters.excludedPersonIds.forEach { pid ->
+                val name = persons.firstOrNull { it.id == pid }?.name ?: "Visage"
+                InputChip(
+                    selected = true,
+                    onClick = {
+                        onFiltersChange(
+                            filters.copy(excludedPersonIds = filters.excludedPersonIds - pid)
+                        )
+                    },
+                    label = { Text("≠ $name", fontSize = 12.sp) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Filled.Clear,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickableNoRipple {
+                                    onFiltersChange(
+                                        filters.copy(
+                                            excludedPersonIds = filters.excludedPersonIds - pid
+                                        )
+                                    )
+                                }
                         )
                     }
                 )
@@ -349,5 +407,18 @@ fun GalleryScreen(
                 }
             }
         }
+    }
+
+    if (showFilters) {
+        FilterDialog(
+            filters = filters,
+            allTags = allTags,
+            persons = persons,
+            onApply = {
+                onFiltersChange(it)
+                showFilters = false
+            },
+            onDismiss = { showFilters = false }
+        )
     }
 }

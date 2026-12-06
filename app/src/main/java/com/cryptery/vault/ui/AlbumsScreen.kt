@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,14 +51,32 @@ fun AlbumsScreen(
     data: VaultData,
     onOpenAlbum: (String) -> Unit,
     onRename: (String) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onCreate: () -> Unit
 ) {
     if (data.albums.isEmpty()) {
-        EmptyState(
-            title = "Aucun album",
-            subtitle = "Créez un album avec le bouton +, puis rangez-y des médias. " +
-                "Le nom de l'album sert aussi de mot-clé dans la recherche."
-        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(32.dp)
+            ) {
+                Text("Aucun album", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Rangez vos médias par thème, voyage, personne… Le nom de l'album " +
+                        "compte aussi comme mot-clé dans la recherche.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onCreate) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Nouvel album")
+                }
+            }
+        }
         return
     }
     LazyColumn(
@@ -63,11 +85,35 @@ fun AlbumsScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Text(
-                "Le nom d'un album compte comme un tag dans la recherche.",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${data.albums.size} album${if (data.albums.size > 1) "s" else ""}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // Bouton toujours accessible, même avec beaucoup d'albums.
+                    Button(
+                        onClick = onCreate,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Nouvel album", fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Le nom d'un album compte comme un tag dans la recherche.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         items(data.albums.sortedByDescending { it.createdAt }, key = { it.id }) { album ->
             val items = remember(data, album.id) {

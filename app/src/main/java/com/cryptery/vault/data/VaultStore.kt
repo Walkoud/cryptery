@@ -250,13 +250,14 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
         }
     }
 
-    suspend fun videoFrame(id: String, atMs: Long = 1000L): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            frameAt(mediaFile(id), atMs)
-        } catch (e: Exception) {
-            null
+    suspend fun videoFrame(id: String, atMs: Long = 1000L, precise: Boolean = false): Bitmap? =
+        withContext(Dispatchers.IO) {
+            try {
+                frameAt(mediaFile(id), atMs, precise)
+            } catch (e: Exception) {
+                null
+            }
         }
-    }
 
     // ------------------------------------------------------------ visages
 
@@ -391,16 +392,25 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
         }
     }
 
-    private fun frameAt(file: File, atMs: Long): Bitmap? {
+    private fun frameAt(file: File, atMs: Long, precise: Boolean = false): Bitmap? {
         val retriever = MediaMetadataRetriever()
         var ds: MediaDataSource? = null
         try {
             ds = dataSource(file)
             retriever.setDataSource(ds)
-            val frame = retriever.getFrameAtTime(
-                atMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-            ) ?: return null
-            return scaleDown(frame, 512)
+            // precise = décodage de l'image exacte (aperçu de coupe) ; sinon image-clé (rapide)
+            val option = if (precise) {
+                MediaMetadataRetriever.OPTION_CLOSEST
+            } else {
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+            }
+            val frame = retriever.getFrameAtTime(atMs * 1000, option)
+                ?: retriever.getFrameAtTime(
+                    atMs * 1000,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                )
+                ?: return null
+            return scaleDown(frame, if (precise) 480 else 512)
         } catch (e: Exception) {
             return null
         } finally {

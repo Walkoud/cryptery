@@ -200,44 +200,52 @@ fun AlbumPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text("Album · $count média${if (count > 1) "s" else ""}") },
         text = {
-            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+            Column {
+                // Liste défilante des albums (peut être longue).
+                Column(
+                    Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (albums.isEmpty()) {
+                        Text(
+                            "Aucun album pour l'instant.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    }
+                    albums.forEach { album ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(album) }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(album.name, fontSize = 14.sp)
+                        }
+                    }
+                }
+                HorizontalDivider()
+                // Toujours visible, même avec beaucoup d'albums.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onNewAlbum() }
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Nouvel album…", fontSize = 14.sp)
-                }
-                HorizontalDivider()
-                if (albums.isEmpty()) {
-                    Text(
-                        "Aucun album pour l'instant.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp)
-                    )
-                }
-                albums.forEach { album ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(album) }
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Folder,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(album.name, fontSize = 14.sp)
-                    }
                 }
             }
         },
