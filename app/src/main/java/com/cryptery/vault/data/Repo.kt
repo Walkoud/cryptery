@@ -393,6 +393,66 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
         for (f in gone) store.deleteFace(f.id)
     }
 
+    /** Fusionne plusieurs groupes de visages en un seul (le plus gros garde son nom). */
+    suspend fun mergePersonsGroup(ids: Set<String>): String? {
+        if (ids.size < 2) return null
+        val data = state.value
+        val selected = data.persons.filter { ids.contains(it.id) }
+        if (selected.size < 2) return null
+        val target = selected.maxByOrNull { p -> data.faces.count { it.personId == p.id } } ?: return null
+        meta.update { d ->
+            val faces = d.faces.map { face ->
+                val pid = face.personId
+                if (pid != null && pid != target.id && ids.contains(pid)) {
+                    face.copy(personId = target.id)
+                } else face
+            }
+            val ofTarget = faces.filter { it.personId == target.id }
+            var centroid = FloatArray(0)
+            for (f in ofTarget) {
+                val e = Embedding.decode(f.emb)
+                if (e.isEmpty()) continue
+                centroid = if (centroid.isEmpty()) e else Embedding.merge(centroid, 1, e)
+            }
+            d.copy(
+                persons = d.persons
+                    .filter { it.id == target.id || !ids.contains(it.id) }
+                    .map {
+                        if (it.id == target.id) {
+                            it.copy(
+                                centroid = if (centroid.isEmpty()) it.centroid else Embedding.encode(centroid),
+                                count = ofTarget.size
+                            )
+                        } else it
+                    },
+                faces = faces
+            )
+        }
+        return target.name
+    }
+
+    /** Applique le nom de chaque personne selectionnee comme tag sur ses medias. */
+    suspend fun tagPersonsGroup(ids: Set<String>): Int {
+        val data = state.value
+        var tagged = 0
+        for (person in data.persons.filter { ids.contains(it.id) }) {
+            if (person.name.isBlank() || person.name.startsWith("Personne ")) continue
+            val media = data.faces.filter { it.personId == person.id }.map { it.mediaId }.toSet()
+            if (media.isEmpty()) continue
+            addTags(media, listOf(person.name))
+            tagged++
+        }
+        return tagged
+    }
+
+    /** Tous les medias des personnes selectionnees. */
+    suspend fun mediaIdsForPersons(ids: Set<String>): Set<String> {
+        val data = state.value
+        return data.faces.filter { f -> f.personId != null && ids.contains(f.personId) }
+            .map { it.mediaId }
+            .toSet()
+    }
+
     suspend fun mergePersons(fromId: String, intoId: String) {
         if (fromId == intoId) return
         meta.update { data ->

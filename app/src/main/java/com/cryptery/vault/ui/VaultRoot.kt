@@ -419,6 +419,9 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         onToggleSelect = { id ->
                             selected = if (selected.contains(id)) selected - id else selected + id
                         },
+                        onSetSelected = { id, on ->
+                            selected = if (on) selected + id else selected - id
+                        },
                         onOpen = { detailId = it }
                     )
 
@@ -431,7 +434,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         onThresholdChange = { repo.setThreshold(it) },
                         onRecluster = { vm.recluster(threshold) },
                         onCreateAlbums = { vm.albumsFromPersons() },
-                        onOpenPerson = { dialog = AppDialog.PersonMenu(it) }
+                        onOpenPerson = { dialog = AppDialog.PersonMenu(it) },
+                        onMessage = { msg -> vm.toast(msg) }
                     )
                 }
 

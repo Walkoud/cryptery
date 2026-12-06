@@ -20,8 +20,9 @@ réseau n'est possible : le manifeste ne demande **même pas la permission INTER
 | Description | Par média, ou appliquée à toute la sélection (remplacer ou ajouter) |
 | Albums | Création, renommage, suppression ; plusieurs albums par média |
 | Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
-| Sélection multiple | Appui long → « Tout sélectionner » sur le résultat filtré |
+| Sélection multiple | Appui long, puis glisser le doigt sur les voisins ; « Tout sélectionner » sur le résultat filtré |
 | Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité |
+| Personnes | Sélection multiple (appui long) → fusionner des groupes, taguer, ranger en album, supprimer |
 | Auto-rangement | « 1 album par personne » / « Taguer avec son nom » |
 | Lecture vidéo | ExoPlayer branché sur un `DataSource` qui déchiffre à la volée (aucun fichier en clair) |
 | Export | Vers `Download/Cryptery` (Android 10+) |
@@ -82,6 +83,23 @@ arrive en `ACTION_SEND` / `ACTION_SEND_MULTIPLE`. Comportement :
 * coffre **verrouillé** → l'écran de code indique « N média(s) reçu(s) par partage », et
   l'import se lance automatiquement juste après le déverrouillage ;
 * coffre **ouvert** → import immédiat, avec la barre de progression habituelle.
+
+## Sélections
+
+**Galerie — sélection au glissement :** appui long sur un média puis, sans relâcher, glissez
+le doigt sur les médias voisins : ils sont ajoutés à la sélection (et retirés si vous avez
+démarré sur un média déjà sélectionné). Un simple appui ouvre le média ; dès qu'une
+sélection existe, un appui coche/décoche.
+
+**Visages — sélection multiple :** appui long sur une personne, puis appui sur les autres
+(ou « tout sélectionner »). La barre du bas propose :
+
+* **Fusionner** : regroupe plusieurs groupes de visages en un seul (le plus gros garde son
+  nom) — utile quand la même personne a été scindée en deux groupes ;
+* **Taguer** : applique le nom de chaque personne sélectionnée comme tag sur ses médias ;
+* **Album** : range tous les médias des personnes sélectionnées dans un album existant ou
+  un nouvel album ;
+* **Supprimer** : supprime les groupes (les médias restent dans le coffre).
 
 ## Éditeur vidéo
 
@@ -179,6 +197,12 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Assistant d'après-import** : après un import, la fenêtre s'ouvre ; un clic sur un tag
   suggéré + « Nouvel album… » + nom + « Appliquer » crée l'album et applique le tag
   (vérifié : 2 albums, recherche retrouvant le média par son tag).
+* **Sélection au glissement** : appui long sur le 1er média puis glissement vers la
+  droite → 3 sélectionnés ; depuis une sélection complète (9), le même geste en retire 3
+  (6 restants).
+* **Visages multi-sélection** : seuil à 0,84 + « Regrouper à nouveau » → 4 personnes ;
+  appui long sur deux d'entre elles → barre d'actions (« 2 personnes sélectionnées »,
+  « 2 médias concernés ») ; « Fusionner » → 3 personnes.
 * Non vérifié : rendu visuel exact (l'émulateur était sans écran, donc pas de capture),
   et le comportement sur un vrai téléphone avec de gros volumes.
 

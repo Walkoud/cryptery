@@ -3,7 +3,9 @@ package com.cryptery.vault.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,13 +39,21 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,12 +79,25 @@ fun GalleryScreen(
     selection: Set<String>,
     onFiltersChange: (Filters) -> Unit,
     onToggleSelect: (String) -> Unit,
+    onSetSelected: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit
 ) {
     var tagMenu by remember { mutableStateOf(false) }
     var kindMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+
+    // Sélection par glissement : on garde le doigt appuyé, puis on fait glisser
+    // sur les médias voisins (comme dans la galerie Android).
+    val itemRects = remember { mutableStateMapOf<String, Rect>() }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    val liveSelection by rememberUpdatedState(selection)
+    val liveSetSelected by rememberUpdatedState(onSetSelected)
+    val visited = remember { mutableSetOf<String>() }
+    var dragAdds by remember { mutableStateOf(true) }
+
+    fun itemAt(windowPos: Offset): String? =
+        itemRects.entries.firstOrNull { it.value.contains(windowPos) }?.key
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -259,6 +282,24 @@ fun GalleryScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxSize()
+                    .onGloballyPositioned { gridOrigin = it.positionInWindow() }
+                    .pointerInput(items) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { pos ->
+                                val id = itemAt(pos + gridOrigin) ?: return@detectDragGesturesAfterLongPress
+                                val adding = !liveSelection.contains(id)
+                                visited.clear()
+                                visited.add(id)
+                                dragAdds = adding
+                                liveSetSelected(id, adding)
+                            },
+                            onDrag = { change, _ ->
+                                val id = itemAt(change.position + gridOrigin)
+                                    ?: return@detectDragGesturesAfterLongPress
+                                if (visited.add(id)) liveSetSelected(id, dragAdds)
+                            }
+                        )
+                    }
                     .clickableNoRipple { keyboard?.hide() }
             ) {
                 items(items, key = { it.id }) { item ->
@@ -266,13 +307,11 @@ fun GalleryScreen(
                     Box(
                         modifier = Modifier
                             .aspectRatio(1f)
+                            .onGloballyPositioned { itemRects[item.id] = it.boundsInWindow() }
                             .clip(RoundedCornerShape(6.dp))
-                            .combinedClickable(
-                                onClick = {
-                                    if (selection.isEmpty()) onOpen(item.id) else onToggleSelect(item.id)
-                                },
-                                onLongClick = { onToggleSelect(item.id) }
-                            )
+                            .clickable {
+                                if (selection.isEmpty()) onOpen(item.id) else onToggleSelect(item.id)
+                            }
                     ) {
                         MediaThumb(repo, item, Modifier.fillMaxSize())
                         if (selected) {
