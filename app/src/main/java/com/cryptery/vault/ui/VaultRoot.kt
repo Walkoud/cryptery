@@ -1,0 +1,709 @@
+package com.cryptery.vault.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cryptery.vault.LockGuard
+import com.cryptery.vault.VaultViewModel
+import com.cryptery.vault.data.Filters
+import com.cryptery.vault.data.Repo
+import com.cryptery.vault.data.Search
+import kotlinx.coroutines.launch
+
+sealed interface AppDialog {
+    data class Tags(val ids: Set<String>) : AppDialog
+    data class Desc(val ids: Set<String>) : AppDialog
+    data class AlbumPick(val ids: Set<String>) : AppDialog
+    data class NewAlbum(val ids: Set<String>) : AppDialog
+    data class RenameMedia(val id: String) : AppDialog
+    data class RenameAlbum(val id: String) : AppDialog
+    data class DeleteItems(val ids: Set<String>) : AppDialog
+    data class DeleteAlbum(val id: String) : AppDialog
+    data class PersonMenu(val id: String) : AppDialog
+    data class RenamePerson(val id: String) : AppDialog
+    data class MergePerson(val id: String) : AppDialog
+    data class ChangePin(val step: Int) : AppDialog
+    data object ClearAll : AppDialog
+    data object About : AppDialog
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VaultRoot(vm: VaultViewModel, repo: Repo) {
+    val data by repo.state.collectAsStateWithLifecycle()
+    val threshold by repo.threshold.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+
+    var tab by rememberSaveable { mutableIntStateOf(1) }
+    var filters by remember { mutableStateOf(Filters()) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var detailId by remember { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf<AppDialog?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var currentPin by remember { mutableStateOf("") }
+    var editorClips by remember { mutableStateOf<List<EditClip>?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    val visible = remember(data, filters) { Search.apply(data.items, filters, data) }
+    val allTags = remember(data) {
+        data.items.flatMap { it.tags }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+    }
+    val albumName = filters.albumId?.let { id -> data.albums.firstOrNull { it.id == id }?.name }
+    val personName = filters.personId?.let { id -> data.persons.firstOrNull { it.id == id }?.name }
+
+    // Pas de maxItems explicite : la limite du système est utilisée
+    // (getPickImagesMaxLimit, souvent 150). Au-delà, on importe en plusieurs fois.
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        LockGuard.end()
+        if (uris.isNotEmpty()) vm.importUris(uris)
+    }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        LockGuard.end()
+        if (uris.isNotEmpty()) vm.importUris(uris)
+    }
+
+    LaunchedEffect(vm.message) {
+        val text = vm.message
+        if (text != null) {
+            snackbar.showSnackbar(text)
+            vm.clearMessage()
+        }
+    }
+
+    // Le bouton retour ne quitte jamais l'application : il remonte l'historique interne.
+    BackHandler(enabled = editorClips == null) {
+        when {
+            detailId != null -> detailId = null
+            selected.isNotEmpty() -> selected = emptySet()
+            filters != Filters() -> filters = Filters()
+            tab != 1 -> tab = 1
+            else -> Unit // consommé : on reste dans le coffre
+        }
+    }
+
+    val videoSelection = remember(data, selected) {
+        data.items.filter { it.id in selected && it.isVideo }.sortedBy { it.addedAt }
+    }
+    val editor = editorClips
+    if (editor != null) {
+        VideoEditorScreen(
+            repo = repo,
+            clips = editor,
+            itemsById = remember(data) { data.items.associateBy { it.id } },
+            onClipsChange = { editorClips = it },
+            onClose = { editorClips = null },
+            onMerged = { item ->
+                editorClips = null
+                selected = emptySet()
+                tab = 1
+                detailId = item.id
+                vm.toast("Montage enregistré : ${item.name}")
+            },
+            onMessage = { msg -> vm.toast(msg) }
+        )
+        return
+    }
+
+    val detail = detailId
+    if (detail != null && data.items.any { it.id == detail }) {
+        DetailScreen(
+            repo = repo,
+            data = data,
+            items = visible.ifEmpty { data.items.sortedByDescending { it.addedAt } },
+            initialId = detail,
+            onClose = { detailId = null },
+            onEditTags = { dialog = AppDialog.Tags(setOf(it)) },
+            onEditDescription = { dialog = AppDialog.Desc(setOf(it)) },
+            onAddToAlbum = { dialog = AppDialog.AlbumPick(setOf(it)) },
+            onDelete = { dialog = AppDialog.DeleteItems(setOf(it)) },
+            onExport = { vm.export(setOf(it)) },
+            onEditVideo = { id ->
+                val item = data.items.firstOrNull { it.id == id }
+                if (item != null) {
+                    editorClips = listOf(
+                        EditClip(
+                            mediaId = item.id,
+                            name = item.name,
+                            durationMs = item.durationMs.coerceAtLeast(1000L)
+                        )
+                    )
+                }
+            },
+            onPersonClick = { personId ->
+                filters = filters.copy(personId = personId)
+                tab = 1
+                detailId = null
+            },
+            onOpenAlbum = { albumId ->
+                filters = filters.copy(albumId = albumId)
+                tab = 1
+                detailId = null
+            }
+        )
+    } else {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                if (selected.isNotEmpty()) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        navigationIcon = {
+                            IconButton(onClick = { selected = emptySet() }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Quitter la sélection")
+                            }
+                        },
+                        title = {
+                            Text(
+                                "${selected.size} sélectionné${if (selected.size > 1) "s" else ""}",
+                                fontSize = 15.sp
+                            )
+                        },
+                        actions = {
+                            IconButton(onClick = { selected = visible.map { it.id }.toSet() }) {
+                                Icon(Icons.Filled.SelectAll, contentDescription = "Tout sélectionner")
+                            }
+                        }
+                    )
+                } else {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        title = {
+                            Column {
+                                Text("Cryptery", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                                Text(
+                                    "${data.items.size} médias · ${data.albums.size} albums · chiffré (AES-256-GCM)",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { vm.lock() }) {
+                                Icon(Icons.Filled.Lock, contentDescription = "Verrouiller")
+                            }
+                            Box {
+                                IconButton(onClick = { menu = true }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Importer depuis des fichiers…") },
+                                        leadingIcon = { Icon(Icons.Filled.Upload, contentDescription = null) },
+                                        onClick = {
+                                            menu = false
+                                            LockGuard.begin()
+                                            filePicker.launch(arrayOf("image/*", "video/*"))
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Changer le code") },
+                                        onClick = {
+                                            menu = false
+                                            dialog = AppDialog.ChangePin(1)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Vider le coffre") },
+                                        onClick = {
+                                            menu = false
+                                            dialog = AppDialog.ClearAll
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("À propos / sécurité") },
+                                        onClick = {
+                                            menu = false
+                                            dialog = AppDialog.About
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+                }
+            },
+            bottomBar = {
+                if (selected.isNotEmpty()) {
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            BarAction(Icons.Filled.Sell, "Tags") { dialog = AppDialog.Tags(selected) }
+                            BarAction(Icons.Filled.Edit, "Description") { dialog = AppDialog.Desc(selected) }
+                            BarAction(Icons.Filled.Folder, "Album") { dialog = AppDialog.AlbumPick(selected) }
+                            if (videoSelection.isNotEmpty()) {
+                                BarAction(Icons.Filled.Movie, "Éditer") {
+                                    editorClips = videoSelection.map { item ->
+                                        EditClip(
+                                            mediaId = item.id,
+                                            name = item.name,
+                                            durationMs = item.durationMs.coerceAtLeast(1000L)
+                                        )
+                                    }
+                                }
+                            }
+                            BarAction(Icons.Filled.Download, "Exporter") { vm.export(selected) }
+                            BarAction(Icons.Filled.Delete, "Supprimer") {
+                                dialog = AppDialog.DeleteItems(selected)
+                            }
+                        }
+                    }
+                } else {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        NavigationBarItem(
+                            selected = tab == 0,
+                            onClick = { tab = 0 },
+                            icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                            label = { Text("Albums", fontSize = 10.sp) }
+                        )
+                        NavigationBarItem(
+                            selected = tab == 1,
+                            onClick = { tab = 1 },
+                            icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                            label = { Text("Galerie", fontSize = 10.sp) }
+                        )
+                        NavigationBarItem(
+                            selected = tab == 2,
+                            onClick = { tab = 2 },
+                            icon = { Icon(Icons.Filled.Face, contentDescription = null) },
+                            label = { Text("Visages", fontSize = 10.sp) }
+                        )
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (selected.isEmpty()) {
+                    FloatingActionButton(
+                        onClick = {
+                            if (tab == 0) {
+                                dialog = AppDialog.NewAlbum(emptySet())
+                            } else {
+                                LockGuard.begin()
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageAndVideo
+                                    )
+                                )
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Importer")
+                    }
+                }
+            }
+        ) { inner ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            ) {
+                when (tab) {
+                    0 -> AlbumsScreen(
+                        repo = repo,
+                        data = data,
+                        onOpenAlbum = { albumId ->
+                            filters = filters.copy(albumId = albumId)
+                            tab = 1
+                        },
+                        onRename = { dialog = AppDialog.RenameAlbum(it) },
+                        onDelete = { dialog = AppDialog.DeleteAlbum(it) }
+                    )
+
+                    1 -> GalleryScreen(
+                        repo = repo,
+                        items = visible,
+                        totalCount = data.items.size,
+                        filters = filters,
+                        allTags = allTags,
+                        albumName = albumName,
+                        personName = personName,
+                        selection = selected,
+                        onFiltersChange = { filters = it },
+                        onToggleSelect = { id ->
+                            selected = if (selected.contains(id)) selected - id else selected + id
+                        },
+                        onOpen = { detailId = it }
+                    )
+
+                    else -> FacesScreen(
+                        repo = repo,
+                        data = data,
+                        threshold = threshold,
+                        progress = vm.progress,
+                        onAnalyze = { vm.analyzeFaces() },
+                        onThresholdChange = { repo.setThreshold(it) },
+                        onRecluster = { vm.recluster(threshold) },
+                        onCreateAlbums = { vm.albumsFromPersons() },
+                        onOpenPerson = { dialog = AppDialog.PersonMenu(it) }
+                    )
+                }
+
+                val progress = vm.progress
+                if (progress != null && tab != 2) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color(0xAA000000)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Card {
+                            Column(Modifier.padding(20.dp)) {
+                                Text("Traitement en cours…", fontSize = 13.sp)
+                                Spacer(Modifier.height(10.dp))
+                                LinearProgressIndicator(
+                                    progress = {
+                                        if (progress.second <= 0) 0f
+                                        else progress.first.toFloat() / progress.second
+                                    },
+                                    modifier = Modifier.width(220.dp)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "${progress.first} / ${progress.second}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- dialogues
+
+    when (val d = dialog) {
+        is AppDialog.Tags -> TagDialog(
+            count = d.ids.size,
+            suggestions = allTags,
+            onSubmit = { add, remove ->
+                scope.launch {
+                    if (add.isNotEmpty()) repo.addTags(d.ids, add)
+                    if (remove.isNotEmpty()) repo.removeTags(d.ids, remove)
+                }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.Desc -> DescriptionDialog(
+            count = d.ids.size,
+            onSubmit = { text, append ->
+                scope.launch { repo.setDescription(d.ids, text, append) }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.AlbumPick -> AlbumPickerDialog(
+            albums = data.albums.sortedBy { it.name.lowercase() },
+            count = d.ids.size,
+            onPick = { album ->
+                scope.launch { repo.addToAlbum(d.ids, album.id) }
+                vm.toast("Ajouté à « ${album.name} »")
+                dialog = null
+            },
+            onNewAlbum = { dialog = AppDialog.NewAlbum(d.ids) },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.NewAlbum -> TextPromptDialog(
+            title = "Nouvel album",
+            label = "Nom de l'album",
+            confirmLabel = "Créer",
+            onConfirm = { name ->
+                scope.launch {
+                    val album = repo.createAlbum(name, d.ids)
+                    if (album == null) vm.toast("Nom invalide") else vm.toast("Album « ${album.name} »")
+                }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.RenameMedia -> {
+            val item = data.items.firstOrNull { it.id == d.id }
+            if (item == null) dialog = null else TextPromptDialog(
+                title = "Renommer le média",
+                label = "Nom",
+                initial = item.name,
+                onConfirm = { name ->
+                    scope.launch { repo.renameItem(item.id, name) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null }
+            )
+        }
+
+        is AppDialog.RenameAlbum -> {
+            val album = data.albums.firstOrNull { it.id == d.id }
+            if (album == null) dialog = null else TextPromptDialog(
+                title = "Renommer l'album",
+                label = "Nom de l'album",
+                initial = album.name,
+                onConfirm = { name ->
+                    scope.launch { repo.renameAlbum(album.id, name) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null }
+            )
+        }
+
+        is AppDialog.DeleteItems -> ConfirmDialog(
+            title = "Supprimer ${d.ids.size} média${if (d.ids.size > 1) "s" else ""} ?",
+            text = "Les fichiers chiffrés seront effacés définitivement.",
+            confirmLabel = "Supprimer",
+            onConfirm = {
+                if (detailId != null && d.ids.contains(detailId)) detailId = null
+                selected = emptySet()
+                scope.launch { repo.deleteItems(d.ids) }
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.DeleteAlbum -> ConfirmDialog(
+            title = "Supprimer l'album ?",
+            text = "Les médias ne sont pas supprimés, ils quittent seulement l'album.",
+            confirmLabel = "Supprimer",
+            onConfirm = {
+                scope.launch { repo.deleteAlbum(d.id) }
+                if (filters.albumId == d.id) filters = filters.copy(albumId = null)
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.PersonMenu -> {
+            val person = data.persons.firstOrNull { it.id == d.id }
+            if (person == null) dialog = null else {
+                val mediaCount = data.faces.filter { it.personId == person.id }
+                    .map { it.mediaId }.distinct().size
+                PersonActionsDialog(
+                    person = person,
+                    mediaCount = mediaCount,
+                    onRename = { dialog = AppDialog.RenamePerson(person.id) },
+                    onShowMedia = {
+                        filters = filters.copy(personId = person.id)
+                        tab = 1
+                        dialog = null
+                    },
+                    onTagWithName = {
+                        scope.launch { repo.tagPerson(person.id, person.name) }
+                        vm.toast("Tag « ${person.name} » appliqué")
+                        dialog = null
+                    },
+                    onAlbumWithName = {
+                        scope.launch {
+                            repo.createAlbum(person.name, repo.mediaIdsForPerson(person.id))
+                        }
+                        vm.toast("Album « ${person.name} » mis à jour")
+                        dialog = null
+                    },
+                    onMerge = { dialog = AppDialog.MergePerson(person.id) },
+                    onDelete = {
+                        scope.launch { repo.deletePerson(person.id) }
+                        dialog = null
+                    },
+                    onDismiss = { dialog = null }
+                )
+            }
+        }
+
+        is AppDialog.RenamePerson -> {
+            val person = data.persons.firstOrNull { it.id == d.id }
+            if (person == null) dialog = null else TextPromptDialog(
+                title = "Nom de la personne",
+                label = "Prénom / surnom",
+                initial = if (person.name.startsWith("Personne ")) "" else person.name,
+                onConfirm = { name ->
+                    scope.launch { repo.renamePerson(person.id, name) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null }
+            )
+        }
+
+        is AppDialog.MergePerson -> {
+            val person = data.persons.firstOrNull { it.id == d.id }
+            if (person == null) dialog = null else MergeDialog(
+                from = person,
+                persons = data.persons.filter { it.id != person.id },
+                onMerge = { target ->
+                    scope.launch { repo.mergePersons(person.id, target) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null }
+            )
+        }
+
+        is AppDialog.ChangePin -> {
+            if (d.step == 1) {
+                TextPromptDialog(
+                    title = "Code actuel",
+                    label = "Code actuel",
+                    onConfirm = { current ->
+                        if (current.length < 4) vm.toast("Code trop court")
+                        else {
+                            currentPin = current
+                            dialog = AppDialog.ChangePin(2)
+                        }
+                    },
+                    onDismiss = { dialog = null }
+                )
+            } else {
+                TextPromptDialog(
+                    title = "Nouveau code",
+                    label = "4 à 8 chiffres",
+                    onConfirm = { next ->
+                        if (next.length < 4 || next.any { !it.isDigit() }) {
+                            vm.toast("Le code doit contenir 4 à 8 chiffres")
+                        } else {
+                            vm.changePin(currentPin, next)
+                        }
+                        dialog = null
+                    },
+                    onDismiss = { dialog = null }
+                )
+            }
+        }
+
+        AppDialog.ClearAll -> ConfirmDialog(
+            title = "Vider le coffre ?",
+            text = "Tous les médias, tags et albums seront définitivement supprimés.",
+            confirmLabel = "Tout supprimer",
+            onConfirm = {
+                selected = emptySet()
+                detailId = null
+                vm.clearAll()
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        AppDialog.About -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Cryptery") },
+            text = {
+                Text(
+                    "Galerie chiffrée, 100 % hors ligne.\n\n" +
+                        "• Chaque média est stocké en AES-256-GCM par blocs de 64 Ko, dans le " +
+                        "stockage privé de l'application.\n" +
+                        "• Le code PIN dérive une clé (PBKDF2-HMAC-SHA256, 150 000 itérations) qui " +
+                        "déverrouille une clé de données aléatoire. Le PIN n'est jamais stocké.\n" +
+                        "• Les métadonnées (tags, albums, descriptions) sont elles aussi chiffrées.\n" +
+                        "• Détection et regroupement des visages : ML Kit + FaceNet, exécutés " +
+                        "localement.\n" +
+                        "• L'application ne demande pas la permission INTERNET : aucune donnée " +
+                        "ne peut sortir.\n" +
+                        "• Captures d'écran bloquées dans l'application.\n\n" +
+                        "Attention : sans le code, les fichiers sont irrécupérables.",
+                    fontSize = 12.sp
+                )
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Fermer") } }
+        )
+
+        null -> Unit
+    }
+}
+
+@Composable
+private fun BarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clickableNoRipple(onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp)
+        )
+        Text(label, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

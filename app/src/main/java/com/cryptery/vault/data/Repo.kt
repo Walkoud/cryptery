@@ -1,0 +1,566 @@
+package com.cryptery.vault.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.cryptery.vault.crypto.VaultReader
+import com.cryptery.vault.faces.FaceEngine
+import com.cryptery.vault.media.VideoComposer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import javax.crypto.SecretKey
+
+/**
+ * Couche métier : import, tags, albums, descriptions, recherche, visages.
+ */
+class Repo(private val ctx: Context, private val key: SecretKey) {
+
+    val store = VaultStore(ctx, key)
+    val meta = MetaStore(File(ctx.filesDir, "m"), key)
+    private val faceEngine = FaceEngine(ctx)
+
+    val state: StateFlow<VaultData> = meta.state
+
+    private val prefs = ctx.getSharedPreferences("cryptery_settings", Context.MODE_PRIVATE)
+    private val _threshold = MutableStateFlow(prefs.getFloat("face_threshold", 0.62f))
+    val threshold: StateFlow<Float> = _threshold.asStateFlow()
+
+    suspend fun load() = meta.load()
+
+    fun setThreshold(value: Float) {
+        _threshold.value = value
+        prefs.edit().putFloat("face_threshold", value).apply()
+    }
+
+    fun reader(id: String): VaultReader? = store.openReader(id)
+
+    // ------------------------------------------------------------ montage vidéo
+
+    private val composer: VideoComposer by lazy {
+        VideoComposer(ctx) { id -> store.openReader(id) }
+    }
+
+    /**
+     * Monte les extraits en une nouvelle vidéo chiffrée, ajoutée au coffre.
+     * Un fichier temporaire en clair existe le temps du rendu, dans le cache privé
+     * de l'application, puis il est effacé.
+     */
+    suspend fun renderComposition(
+        clips: List<VideoComposer.Clip>,
+        name: String? = null,
+        onProgress: (Float) -> Unit
+    ): MediaItem? {
+        if (clips.isEmpty()) return null
+        val outName = name ?: (
+            "Montage_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4"
+            )
+        val temp = File(ctx.cacheDir, "render_${UUID.randomUUID()}.mp4")
+        try {
+            withContext(Dispatchers.IO) {
+                composer.compose(clips, temp, onProgress)
+            }
+            if (!temp.exists() || temp.length() == 0L) return null
+            val item = store.importPlainFile(temp, outName, "video/mp4")
+            meta.update { it.copy(items = it.items + item) }
+            return item
+        } finally {
+            try {
+                if (temp.exists()) temp.delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ import
+
+    suspend fun import(
+        uris: List<Uri>,
+        mimeHint: String? = null,
+        onProgress: (Int, Int) -> Unit
+    ): Int {
+        var ok = 0
+        uris.forEachIndexed { index, uri ->
+            onProgress(index, uris.size)
+            try {
+                val item = store.importUri(uri, mimeHint)
+                meta.update { it.copy(items = it.items + item) }
+                ok++
+                // Analyse des visages immédiate (1 média à la fois pour rester fluide)
+                try {
+                    analyzeFaces(listOf(item.id)) { _, _ -> }
+                } catch (_: Exception) {
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("Cryptery", "import échoué pour $uri", e)
+            }
+        }
+        onProgress(uris.size, uris.size)
+        return ok
+    }
+
+    // ------------------------------------------------------------ CRUD média
+
+    suspend fun updateItem(id: String, block: (MediaItem) -> MediaItem) {
+        meta.update { data ->
+            data.copy(items = data.items.map { if (it.id == id) block(it) else it })
+        }
+    }
+
+    suspend fun renameItem(id: String, name: String) {
+        if (name.isBlank()) return
+        updateItem(id) { it.copy(name = name.trim()) }
+    }
+
+    suspend fun addTags(ids: Set<String>, tags: List<String>) {
+        val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }
+        if (ids.isEmpty() || clean.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.id in ids) {
+                    val merged = LinkedHashSet(item.tags)
+                    merged.addAll(clean)
+                    item.copy(tags = merged.toList())
+                } else item
+            })
+        }
+    }
+
+    suspend fun removeTags(ids: Set<String>, tags: List<String>) {
+        val lower = tags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (ids.isEmpty() || lower.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.id in ids) {
+                    item.copy(tags = item.tags.filter { it.lowercase() !in lower })
+                } else item
+            })
+        }
+    }
+
+    suspend fun setDescription(ids: Set<String>, text: String, append: Boolean) {
+        if (ids.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.id in ids) {
+                    val next = if (append && item.description.isNotBlank()) {
+                        item.description.trimEnd() + "\n" + text
+                    } else text
+                    item.copy(description = next)
+                } else item
+            })
+        }
+    }
+
+    suspend fun deleteItems(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val data = state.value
+        val faces = data.faces.filter { it.mediaId in ids }
+        val keepFaceIds = faces.map { it.id }
+        meta.update { d ->
+            val personsLeft = d.persons.mapNotNull { p ->
+                val still = d.faces.filter { it.personId == p.id && it.mediaId !in ids }
+                if (still.isEmpty()) null else p.copy(count = still.size)
+            }
+            d.copy(
+                items = d.items.filter { it.id !in ids },
+                faces = d.faces.filter { it.mediaId !in ids },
+                persons = personsLeft,
+                albums = d.albums.map { a ->
+                    if (a.coverId != null && a.coverId in ids) a.copy(coverId = null) else a
+                }
+            )
+        }
+        for (id in ids) store.delete(id, keepFaceIds)
+    }
+
+    suspend fun clearAll() {
+        val data = state.value
+        val faceIds = data.faces.map { it.id }
+        meta.update { VaultData() }
+        for (item in data.items) store.delete(item.id, faceIds)
+    }
+
+    // ------------------------------------------------------------ albums
+
+    suspend fun createAlbum(name: String, ids: Set<String> = emptySet()): Album? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val existing = state.value.albums.firstOrNull { it.name.equals(clean, true) }
+        val album = existing ?: Album(
+            id = UUID.randomUUID().toString(),
+            name = clean,
+            createdAt = System.currentTimeMillis(),
+            coverId = ids.firstOrNull()
+        )
+        meta.update { data ->
+            val albums = if (existing == null) data.albums + album else data.albums
+            data.copy(
+                albums = albums,
+                items = if (ids.isEmpty()) data.items else data.items.map { item ->
+                    if (item.id in ids && item.albumIds.none { it == album.id }) {
+                        item.copy(albumIds = item.albumIds + album.id)
+                    } else item
+                }
+            )
+        }
+        return album
+    }
+
+    suspend fun renameAlbum(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        meta.update { data ->
+            data.copy(albums = data.albums.map { if (it.id == id) it.copy(name = clean) else it })
+        }
+    }
+
+    suspend fun deleteAlbum(id: String) {
+        meta.update { data ->
+            data.copy(
+                albums = data.albums.filter { it.id != id },
+                items = data.items.map { item ->
+                    if (id in item.albumIds) item.copy(albumIds = item.albumIds - id) else item
+                }
+            )
+        }
+    }
+
+    suspend fun addToAlbum(ids: Set<String>, albumId: String) {
+        if (ids.isEmpty()) return
+        meta.update { data ->
+            if (data.albums.none { it.id == albumId }) return@update data
+            data.copy(
+                albums = data.albums.map {
+                    if (it.id == albumId && it.coverId == null) {
+                        it.copy(coverId = ids.firstOrNull())
+                    } else it
+                },
+                items = data.items.map { item ->
+                    if (item.id in ids && albumId !in item.albumIds) {
+                        item.copy(albumIds = item.albumIds + albumId)
+                    } else item
+                }
+            )
+        }
+    }
+
+    suspend fun removeFromAlbum(ids: Set<String>, albumId: String) {
+        if (ids.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.id in ids && albumId in item.albumIds) {
+                    item.copy(albumIds = item.albumIds - albumId)
+                } else item
+            })
+        }
+    }
+
+    // ------------------------------------------------------------ visages
+
+    /** Détecte et regroupe les visages des médias demandés (non encore analysés). */
+    suspend fun analyzeFaces(
+        mediaIds: List<String>? = null,
+        onProgress: (Int, Int) -> Unit
+    ) = withContext(Dispatchers.Default) {
+        val snapshot = state.value
+        val targets = snapshot.items.filter { item ->
+            (mediaIds == null || item.id in mediaIds) && !item.facesAnalyzed
+        }
+        if (targets.isEmpty()) {
+            onProgress(0, 0)
+            return@withContext
+        }
+        val thr = threshold.value
+        val persons = snapshot.persons.associateBy { it.id }.toMutableMap()
+        val newFaces = ArrayList<FaceRecord>()
+        var done = 0
+        for (item in targets) {
+            onProgress(done, targets.size)
+            done++
+            val bitmap: Bitmap? = try {
+                if (item.isVideo) store.videoFrame(item.id, 1000L) else store.image(item.id, 1024)
+            } catch (e: Exception) {
+                null
+            }
+            if (bitmap == null) {
+                meta.update { d ->
+                    d.copy(items = d.items.map { if (it.id == item.id) it.copy(facesAnalyzed = true) else it })
+                }
+                continue
+            }
+            val detected = try {
+                faceEngine.analyze(bitmap)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            // Coordonnées normalisées sur l'image d'analyse (reportées à l'échelle de la vignette)
+            for (face in detected) {
+                val faceId = UUID.randomUUID().toString()
+                store.saveFaceCrop(faceId, face.crop)
+                val (personId, updated) = assignPerson(persons.values.toList(), face.embedding, thr)
+                persons[personId] = updated
+                newFaces.add(
+                    FaceRecord(
+                        id = faceId,
+                        mediaId = item.id,
+                        personId = personId,
+                        box = listOf(
+                            face.box.left, face.box.top, face.box.right, face.box.bottom
+                        ),
+                        emb = Embedding.encode(face.embedding),
+                        addedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            try {
+                bitmap.recycle()
+            } catch (_: Exception) {
+            }
+            val current = newFaces.filter { it.mediaId == item.id }
+            meta.update { d ->
+                d.copy(
+                    items = d.items.map { if (it.id == item.id) it.copy(facesAnalyzed = true) else it },
+                    faces = d.faces.filter { f -> f.mediaId != item.id } + current,
+                    persons = persons.values.toList()
+                )
+            }
+        }
+        meta.update { d -> d.copy(persons = persons.values.toList()) }
+        onProgress(targets.size, targets.size)
+    }
+
+    private fun assignPerson(existing: List<Person>, emb: FloatArray, thr: Float): Pair<String, Person> {
+        var best: Person? = null
+        var bestScore = -1f
+        for (p in existing) {
+            val c = Embedding.decode(p.centroid)
+            if (c.isEmpty()) continue
+            val s = Embedding.cosine(c, emb)
+            if (s > bestScore) {
+                bestScore = s
+                best = p
+            }
+        }
+        if (best != null && bestScore >= thr) {
+            val merged = Embedding.merge(Embedding.decode(best.centroid), best.count, emb)
+            return best.id to best.copy(centroid = Embedding.encode(merged), count = best.count + 1)
+        }
+        val person = Person(
+            id = UUID.randomUUID().toString(),
+            name = nextPersonName(existing),
+            createdAt = System.currentTimeMillis(),
+            centroid = Embedding.encode(emb),
+            count = 1
+        )
+        return person.id to person
+    }
+
+    private fun nextPersonName(persons: List<Person>): String {
+        var n = persons.size + 1
+        val names = persons.map { it.name }.toSet()
+        while (names.contains("Personne $n")) n++
+        return "Personne $n"
+    }
+
+    suspend fun renamePerson(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        meta.update { data ->
+            data.copy(persons = data.persons.map { if (it.id == id) it.copy(name = clean) else it })
+        }
+    }
+
+    suspend fun deletePerson(id: String) {
+        val gone = state.value.faces.filter { it.personId == id }
+        meta.update { data ->
+            data.copy(
+                persons = data.persons.filter { it.id != id },
+                faces = data.faces.filter { it.personId != id }
+            )
+        }
+        for (f in gone) store.deleteFace(f.id)
+    }
+
+    suspend fun mergePersons(fromId: String, intoId: String) {
+        if (fromId == intoId) return
+        meta.update { data ->
+            val faces = data.faces.map { if (it.personId == fromId) it.copy(personId = intoId) else it }
+            val ofInto = faces.filter { it.personId == intoId }
+            var centroid = FloatArray(0)
+            for (f in ofInto) {
+                val e = Embedding.decode(f.emb)
+                if (e.isEmpty()) continue
+                centroid = if (centroid.isEmpty()) e else Embedding.merge(centroid, 1, e)
+            }
+            val into = data.persons.firstOrNull { it.id == intoId }
+            val updatedInto = into?.copy(
+                centroid = if (centroid.isEmpty()) into.centroid else Embedding.encode(centroid),
+                count = ofInto.size
+            )
+            data.copy(
+                persons = data.persons.filter { it.id != fromId }
+                    .map { if (it.id == intoId && updatedInto != null) updatedInto else it },
+                faces = faces
+            )
+        }
+    }
+
+    /** Recalcule tous les groupes avec un nouveau seuil de similarité. */
+    suspend fun recluster(thresholdValue: Float, onProgress: (Int, Int) -> Unit = { _, _ -> }) =
+        withContext(Dispatchers.Default) {
+            setThreshold(thresholdValue)
+            val data = state.value
+            val faces = data.faces.sortedBy { it.addedAt }
+            val clusters = ArrayList<MutableList<FaceRecord>>()
+            val centroids = ArrayList<FloatArray>()
+            faces.forEachIndexed { index, face ->
+                if (index % 25 == 0) onProgress(index, faces.size)
+                val emb = Embedding.decode(face.emb)
+                if (emb.isEmpty()) return@forEachIndexed
+                var bestIdx = -1
+                var bestSim = -1f
+                for (i in centroids.indices) {
+                    val s = Embedding.cosine(centroids[i], emb)
+                    if (s > bestSim) {
+                        bestSim = s
+                        bestIdx = i
+                    }
+                }
+                if (bestIdx >= 0 && bestSim >= thresholdValue) {
+                    clusters[bestIdx].add(face)
+                    centroids[bestIdx] = Embedding.merge(centroids[bestIdx], clusters[bestIdx].size - 1, emb)
+                } else {
+                    clusters.add(mutableListOf(face))
+                    centroids.add(emb.copyOf())
+                }
+            }
+            // Réattribue les noms existants par recouvrement majoritaire
+            val oldPersons = data.persons.associateBy { it.id }
+            val assigned = ArrayList<Person>(clusters.size)
+            val usedIds = HashSet<String>()
+            val faceOwners = HashMap<String, String>()
+            clusters.forEachIndexed { idx, cluster ->
+                val votes = HashMap<String, Int>()
+                for (f in cluster) {
+                    val pid = f.personId ?: continue
+                    votes[pid] = (votes[pid] ?: 0) + 1
+                }
+                val winner = votes.entries.sortedByDescending { it.value }.firstOrNull()
+                    ?.takeIf { it.key !in usedIds }?.key
+                val person = if (winner != null && oldPersons[winner] != null) {
+                    oldPersons[winner]!!.copy(count = cluster.size)
+                } else {
+                    Person(
+                        id = UUID.randomUUID().toString(),
+                        name = nextPersonName(oldPersons.values.filter { it.id in usedIds } + assigned),
+                        createdAt = System.currentTimeMillis(),
+                        count = cluster.size
+                    )
+                }
+                usedIds.add(person.id)
+                assigned.add(person)
+                for (f in cluster) faceOwners[f.id] = person.id
+            }
+            meta.update { d ->
+                d.copy(
+                    persons = assigned,
+                    faces = d.faces.map { f ->
+                        val owner = faceOwners[f.id]
+                        if (owner != null && owner != f.personId) f.copy(personId = owner) else f
+                    }
+                )
+            }
+            onProgress(faces.size, faces.size)
+        }
+
+    suspend fun mediaIdsForPerson(personId: String): Set<String> =
+        state.value.faces.filter { it.personId == personId }.map { it.mediaId }.toSet()
+
+    /** Tag (ou album) automatique pour une personne. */
+    suspend fun tagPerson(personId: String, tag: String) {
+        val ids = mediaIdsForPerson(personId)
+        addTags(ids, listOf(tag))
+    }
+
+    /** Crée un album par personne nommée et y range automatiquement ses médias. */
+    suspend fun albumsFromPersons(onProgress: (Int, Int) -> Unit = { _, _ -> }): Int {
+        val data = state.value
+        val persons = data.persons.filter { !it.name.startsWith("Personne ") && it.name.isNotBlank() }
+        var created = 0
+        persons.forEachIndexed { index, person ->
+            onProgress(index, persons.size)
+            val ids = data.faces.filter { it.personId == person.id }.map { it.mediaId }.toSet()
+            if (ids.isEmpty()) return@forEachIndexed
+            val album = createAlbum(person.name, ids)
+            if (album != null) {
+                addToAlbum(ids, album.id)
+                created++
+            }
+        }
+        onProgress(persons.size, persons.size)
+        return created
+    }
+
+    // ------------------------------------------------------------ export
+
+    suspend fun exportItems(ids: Set<String>, onProgress: (Int, Int) -> Unit): Int =
+        withContext(Dispatchers.IO) {
+            val items = state.value.items.filter { it.id in ids }
+            var count = 0
+            items.forEachIndexed { index, item ->
+                onProgress(index, items.size)
+                try {
+                    val reader = store.openReader(item.id) ?: return@forEachIndexed
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+                            put(MediaStore.MediaColumns.MIME_TYPE, item.mime)
+                            put(
+                                MediaStore.MediaColumns.RELATIVE_PATH,
+                                Environment.DIRECTORY_DOWNLOADS + "/Cryptery"
+                            )
+                        }
+                        val uri = ctx.contentResolver.insert(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                        )
+                        if (uri != null) {
+                            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                                com.cryptery.vault.crypto.VaultInputStream(reader).use { ins ->
+                                    ins.copyTo(out)
+                                }
+                            }
+                            count++
+                        }
+                    } else {
+                        val dir = File(ctx.getExternalFilesDir(null), "export")
+                        dir.mkdirs()
+                        val out = File(dir, item.name)
+                        com.cryptery.vault.crypto.VaultInputStream(reader).use { ins ->
+                            out.outputStream().use { ins.copyTo(it) }
+                        }
+                        count++
+                    }
+                } catch (e: Exception) {
+                    // ignore ce fichier
+                }
+            }
+            onProgress(items.size, items.size)
+            count
+        }
+
+    fun close() {
+        faceEngine.close()
+    }
+}

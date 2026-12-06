@@ -1,0 +1,362 @@
+package com.cryptery.vault.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cryptery.vault.data.MediaItem
+import com.cryptery.vault.data.Repo
+import com.cryptery.vault.data.formatDuration
+import com.cryptery.vault.media.VideoComposer
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/** Un extrait dans le montage : média source + fenêtre [startMs, endMs]. */
+data class EditClip(
+    val mediaId: String,
+    val name: String,
+    val durationMs: Long,
+    val startMs: Long = 0L,
+    val endMs: Long = durationMs,
+    val key: String = UUID.randomUUID().toString()
+) {
+    val clipDurationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+}
+
+private const val MIN_CLIP_MS = 300L
+
+/**
+ * Éditeur vidéo : réordonner, rogner (trim), couper (split) puis fusionner en une
+ * nouvelle vidéo chiffrée. Aucune connexion réseau, aucun fichier en clair permanent.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoEditorScreen(
+    repo: Repo,
+    clips: List<EditClip>,
+    itemsById: Map<String, MediaItem>,
+    onClipsChange: (List<EditClip>) -> Unit,
+    onClose: () -> Unit,
+    onMerged: (MediaItem) -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var rendering by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var splitTarget by remember { mutableStateOf<EditClip?>(null) }
+
+    BackHandler(enabled = !rendering) { onClose() }
+
+    fun move(index: Int, delta: Int) {
+        val target = index + delta
+        if (target < 0 || target > clips.lastIndex) return
+        val list = clips.toMutableList()
+        val item = list.removeAt(index)
+        list.add(target, item)
+        onClipsChange(list)
+    }
+
+    fun update(clip: EditClip, newStart: Long, newEnd: Long) {
+        val safeStart = newStart.coerceIn(0L, (clip.durationMs - MIN_CLIP_MS).coerceAtLeast(0L))
+        val safeEnd = newEnd.coerceIn(safeStart + MIN_CLIP_MS, clip.durationMs)
+        onClipsChange(
+            clips.map { if (it.key == clip.key) it.copy(startMs = safeStart, endMs = safeEnd) else it }
+        )
+    }
+
+    fun startRender() {
+        if (rendering || clips.isEmpty()) return
+        rendering = true
+        progress = 0f
+        scope.launch {
+            val outcome = runCatching {
+                repo.renderComposition(
+                    clips = clips.map { VideoComposer.Clip(it.mediaId, it.startMs, it.endMs) }
+                ) { p -> progress = p }
+            }
+            rendering = false
+            outcome.fold(
+                onSuccess = { item ->
+                    if (item != null) onMerged(item) else onMessage("Le montage a échoué")
+                },
+                onFailure = { error ->
+                    onMessage("Montage impossible : ${error.message ?: "erreur inconnue"}")
+                }
+            )
+        }
+    }
+
+    val totalMs = clips.sumOf { it.clipDurationMs }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                navigationIcon = {
+                    IconButton(onClick = onClose, enabled = !rendering) {
+                        Icon(Icons.Filled.Close, contentDescription = "Fermer l'éditeur")
+                    }
+                },
+                title = {
+                    Column {
+                        Text("Montage", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text(
+                            "${clips.size} extrait${if (clips.size > 1) "s" else ""} · ${formatDuration(totalMs)}",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { startRender() }, enabled = !rendering && clips.isNotEmpty()) {
+                        Icon(Icons.Filled.Check, contentDescription = "Fusionner")
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                Column(Modifier.padding(12.dp)) {
+                    if (rendering) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Fusion en cours… ${(progress * 100).toInt()} %",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Button(
+                            onClick = { startRender() },
+                            enabled = clips.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Fusionner ${clips.size} extrait${if (clips.size > 1) "s" else ""}")
+                        }
+                    }
+                }
+            }
+        }
+    ) { inner ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                Text(
+                    "Ordre de lecture : du plus ancien au plus récent (modifiable avec ↑ ↓). " +
+                        "Rognage avec les deux curseurs, découpe avec ✂. La vidéo d'origine n'est pas modifiée : " +
+                        "le montage est enregistré comme un nouveau média chiffré.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            itemsIndexed(clips, key = { _, clip -> clip.key }) { index, clip ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(width = 54.dp, height = 74.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                val media = itemsById[clip.mediaId]
+                                if (media != null) {
+                                    MediaThumb(repo, media, Modifier.fillMaxSize(), showBadge = false)
+                                }
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "${index + 1}. ${clip.name}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "${formatDuration(clip.startMs)} → ${formatDuration(clip.endMs)}" +
+                                        "  (${formatDuration(clip.clipDurationMs)})",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { move(index, -1) }, enabled = !rendering && index > 0) {
+                                Icon(Icons.Filled.ArrowUpward, contentDescription = "Monter", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { move(index, 1) },
+                                enabled = !rendering && index < clips.lastIndex
+                            ) {
+                                Icon(Icons.Filled.ArrowDownward, contentDescription = "Descendre", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        RangeSlider(
+                            value = clip.startMs.toFloat()..clip.endMs.toFloat(),
+                            onValueChange = { range ->
+                                update(clip, range.start.toLong(), range.endInclusive.toLong())
+                            },
+                            valueRange = 0f..clip.durationMs.toFloat().coerceAtLeast(MIN_CLIP_MS.toFloat()),
+                            enabled = !rendering && clip.durationMs > MIN_CLIP_MS
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { splitTarget = clip },
+                                enabled = !rendering && clip.clipDurationMs > 2 * MIN_CLIP_MS
+                            ) {
+                                Icon(
+                                    Icons.Filled.ContentCut,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Couper", fontSize = 12.sp)
+                            }
+                            TextButton(
+                                onClick = {
+                                    onClipsChange(clips.filter { it.key != clip.key })
+                                },
+                                enabled = !rendering
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Retirer", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        }
+    }
+
+    val target = splitTarget
+    if (target != null) {
+        SplitDialog(
+            clip = target,
+            onSplit = { pointMs ->
+                val point = pointMs.coerceIn(
+                    target.startMs + MIN_CLIP_MS,
+                    target.endMs - MIN_CLIP_MS
+                )
+                val first = target.copy(endMs = point, key = UUID.randomUUID().toString())
+                val second = target.copy(startMs = point, key = UUID.randomUUID().toString())
+                val index = clips.indexOfFirst { it.key == target.key }
+                val list = clips.toMutableList()
+                if (index >= 0) {
+                    list.removeAt(index)
+                    list.add(index, first)
+                    list.add(index + 1, second)
+                }
+                onClipsChange(list)
+                splitTarget = null
+            },
+            onDismiss = { splitTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun SplitDialog(
+    clip: EditClip,
+    onSplit: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var position by remember {
+        mutableStateOf((clip.startMs + clip.clipDurationMs / 2).toFloat())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Couper l'extrait") },
+        text = {
+            Column {
+                Text(
+                    "Point de coupe : ${formatDuration(position.toLong())}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Slider(
+                    value = position,
+                    onValueChange = { position = it },
+                    valueRange = clip.startMs.toFloat()..clip.endMs.toFloat()
+                )
+                Text(
+                    "Deux extraits seront créés ; réordonnez-les ou retirez-en un.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSplit(position.toLong()) }) { Text("Couper") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+    )
+}

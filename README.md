@@ -1,0 +1,167 @@
+# Cryptery
+
+Galerie **chiffrée, 100 % hors ligne** pour Android (Kotlin + Jetpack Compose).
+
+Toutes les photos et vidéos sont chiffrées sur l'appareil, dans le stockage privé de
+l'application. On y accède uniquement après saisie d'un **code PIN**. Aucune connexion
+réseau n'est possible : le manifeste ne demande **même pas la permission INTERNET**.
+
+---
+
+## Fonctionnalités
+
+| Fonction | Détail |
+|---|---|
+| Coffre chiffré | AES-256-GCM, conteneur par blocs de 64 Ko, lecture/seek aléatoire |
+| Code d'accès | PIN 4–8 chiffres, PBKDF2-HMAC-SHA256 (150 000 itérations) → clé de données aléatoire |
+| Import | Sélecteur de photos système (aucune permission), SAF, ou **« Partager vers Cryptery »** depuis n'importe quelle galerie |
+| Montage vidéo | Fusion de plusieurs vidéos, rognage, découpe (split), réordonnancement — rendu local via Media3 Transformer |
+| Tags | Ajout / retrait en masse sur la sélection |
+| Description | Par média, ou appliquée à toute la sélection (remplacer ou ajouter) |
+| Albums | Création, renommage, suppression ; plusieurs albums par média |
+| Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
+| Sélection multiple | Appui long → « Tout sélectionner » sur le résultat filtré |
+| Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité |
+| Auto-rangement | « 1 album par personne » / « Taguer avec son nom » |
+| Lecture vidéo | ExoPlayer branché sur un `DataSource` qui déchiffre à la volée (aucun fichier en clair) |
+| Export | Vers `Download/Cryptery` (Android 10+) |
+| Vie privée | `FLAG_SECURE` (captures d'écran bloquées), verrouillage automatique en arrière-plan |
+| Bouton retour | Ne quitte jamais l'application : il remonte l'historique interne (vidéo → galerie → filtres → accueil) |
+
+## Sécurité, en deux mots
+
+```
+PIN ──PBKDF2(salt, 150k)──> KEK ──AES-GCM──> DEK (256 bits, aléatoire)
+                                              │
+                        ┌─────────────────────┴──────────────────────┐
+                    médias (blocs 64 Ko)              métadonnées (JSON chiffré)
+```
+
+* Le PIN n'est **jamais** stocké : seule une clé enveloppée sert de vérificateur
+  (un mauvais PIN échoue sur l'authentification GCM).
+* Changer le PIN ne ré-chiffre que 32 octets (la DEK est ré-emballée) → instantané.
+* Les vignettes et les recadrages de visages sont eux aussi chiffrés.
+* Les métadonnées (tags, albums, descriptions, empreintes faciales) sont dans un blob
+  JSON chiffré, écrit de façon atomique.
+* Une clé perdue = données définitivement illisibles. C'est le prix du chiffrement local.
+
+## Partager vers Cryptery
+
+Une image ou une vidéo partagée depuis la galerie du téléphone (ou toute autre application)
+arrive en `ACTION_SEND` / `ACTION_SEND_MULTIPLE`. Comportement :
+
+* coffre **verrouillé** → l'écran de code indique « N média(s) reçu(s) par partage », et
+  l'import se lance automatiquement juste après le déverrouillage ;
+* coffre **ouvert** → import immédiat, avec la barre de progression habituelle.
+
+## Éditeur vidéo
+
+Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est sélectionnée) ou
+**Éditer** dans la fiche d'une vidéo.
+
+* Les clips sont placés **du plus ancien au plus récent** (ordre d'import) et restent
+  réordonnables avec ↑ ↓.
+* **Rognage** : deux curseurs par extrait. **Découpe** (✂) : coupe un extrait en deux à
+  l'endroit choisi ; on peut ensuite retirer une moitié ou réordonner.
+* **Fusion** : rendu local (Media3 Transformer) avec ré-encodage H.264/AAC, puis le
+  résultat est **chiffré et ajouté au coffre** sous le nom `Montage_AAAAMMJJ_HHMMSS.mp4`.
+  L'original n'est pas modifié.
+* Pendant le rendu, un fichier temporaire en clair existe dans le cache **privé** de
+  l'application, puis il est supprimé. Les sources, elles, ne sont jamais déchiffrées sur
+  disque : le Transformer lit le coffre via le même `DataSource` que le lecteur.
+
+## Reconnaissance des visages (local)
+
+* **Détection** : ML Kit Face Detection, modèle **embarqué** dans l'APK (pas de Play Services,
+  pas de téléchargement).
+* **Empreinte** : `facenet.tflite` (~23 Mo) embarqué dans `app/src/main/assets/`.
+  La taille d'entrée, le type de tenseur et la dimension de sortie sont lus au chargement :
+  le modèle peut être remplacé par un autre `.tflite` sans changer le code.
+* **Regroupement** : similarité cosinus avec les centroïdes existants, seuil réglable
+  (0,40 – 0,85, défaut 0,62) et bouton « Regrouper à nouveau ». On peut renommer une
+  personne, fusionner deux groupes, taguer ou ranger automatiquement en album.
+
+## Compiler
+
+Pré-requis : JDK 17, Android SDK (plateforme 35 + build-tools 35).
+
+```bat
+REM local.properties  ->  sdk.dir=C:/Android/sdk
+cd Cryptery
+gradlew.bat assembleDebug
+REM APK : app\build\outputs\apk\debug\app-debug.apk
+```
+
+Un APK déjà compilé et signé (clé de debug) est fourni à la racine :
+**`Cryptery-debug.apk`** (Android 8.0+ / minSdk 26).
+
+```bat
+adb install -r Cryptery-debug.apk
+```
+
+Tests unitaires (format chiffré, recherche) :
+
+```bat
+gradlew.bat testDebugUnitTest
+```
+
+Pour une version signée « release », créez un keystore et complétez `signingConfigs`
+dans `app/build.gradle.kts`, puis `gradlew.bat assembleRelease`.
+
+## Structure
+
+```
+app/src/main/java/com/cryptery/vault/
+├── crypto/
+│   ├── Crypto.kt        PBKDF2 + AES-GCM
+│   ├── VaultFormat.kt   conteneur chiffré à blocs, VaultReader (accès aléatoire)
+│   └── Keyring.kt       PIN → KEK → DEK (SharedPreferences)
+├── data/
+│   ├── Model.kt         entités, embeddings, moteur de recherche
+│   ├── MetaStore.kt     métadonnées chiffrées (StateFlow + écriture atomique)
+│   ├── VaultStore.kt    import, vignettes, miniatures de visages, MediaDataSource
+│   └── Repo.kt          import, tags, albums, visages, export
+├── faces/FaceEngine.kt  ML Kit + FaceNet TFLite
+├── media/
+│   ├── VaultDataSource.kt   DataSource ExoPlayer déchiffrant
+│   ├── VideoPlayer.kt       lecteur vidéo
+│   └── VideoComposer.kt     montage (Transformer) : concat, trim, rendu
+├── ui/                  Compose : LockScreen, Gallery, Detail, Albums, Faces,
+│                        VideoEditor, dialogs
+├── VaultViewModel.kt    état, déverrouillage, imports, travaux longs
+└── MainActivity.kt      FLAG_SECURE + verrouillage automatique
+app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, recherche)
+```
+
+## Ce qui a été vérifié
+
+* `gradlew assembleDebug` et les 8 tests unitaires passent.
+* Sur un émulateur Android 14 : création du PIN, verrouillage/déverrouillage, import de
+  5 photos + 1 vidéo via le sélecteur système, vignettes, détail, tags en masse,
+  recherche, détection de visages (1 personne regroupée sur 2 portraits), renommage,
+  création automatique d'album, lecture vidéo depuis le conteneur chiffré.
+* **Partage** depuis l'app Fichiers vers Cryptery : écran de code avec « 1 média reçu par
+  partage », puis import automatique après déverrouillage.
+* **Montage** : 2 vidéos sélectionnées → éditeur ordonné (ancien → récent), découpe du
+  premier clip en deux, fusion des 3 extraits → nouveau média chiffré de 0:07, lu
+  immédiatement dans le lecteur (H.264 décodé depuis le conteneur).
+* **Bouton retour** : détail → galerie, puis reste dans l'application (activité toujours
+  au premier plan) ; retour depuis l'éditeur → écran précédent.
+* Non vérifié : rendu visuel exact (l'émulateur était sans écran, donc pas de capture),
+  et le comportement sur un vrai téléphone avec de gros volumes.
+
+## Limites connues / pistes
+
+* Le montage ré-encode (pas de copie de flux) : sur un long montage, c'est lent et cela
+  peut réduire la qualité. Vivement une option « copie sans ré-encodage » quand les
+  clips partagent le même codec.
+* Les médias partagés restent aussi dans la galerie d'origine (les supprimer demanderait
+  une permission système ; ce n'est pas fait).
+
+* Pas de déverrouillage biométrique (ajoutable : emballer la DEK avec une clé Keystore
+  `setUserAuthenticationRequired`).
+* Import par lots limité à la limite du sélecteur système (souvent 150 par session).
+* Les vidéos ne sont analysées que sur une image (1 s) pour les visages.
+* Pas de tri/dédoublonnage par date EXIF ni de « corbeille ».
+* Sauvegarde impossible par design : `android:allowBackup="false"`. Perdre le téléphone
+  ou le PIN = perdre les fichiers (c'est le principe).

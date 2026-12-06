@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cryptery</string>
+    <string name="share_label">Ajouter à Cryptery</string>
+    <string name="share_label_multi">Ajouter à Cryptery</string>
+</resources>
