@@ -89,14 +89,14 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
         uris: List<Uri>,
         mimeHint: String? = null,
         onProgress: (Int, Int) -> Unit
-    ): Int {
-        var ok = 0
+    ): List<String> {
+        val imported = ArrayList<String>(uris.size)
         uris.forEachIndexed { index, uri ->
             onProgress(index, uris.size)
             try {
                 val item = store.importUri(uri, mimeHint)
                 meta.update { it.copy(items = it.items + item) }
-                ok++
+                imported.add(item.id)
                 // Analyse des visages immédiate (1 média à la fois pour rester fluide)
                 try {
                     analyzeFaces(listOf(item.id)) { _, _ -> }
@@ -107,7 +107,7 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
             }
         }
         onProgress(uris.size, uris.size)
-        return ok
+        return imported
     }
 
     // ------------------------------------------------------------ CRUD média

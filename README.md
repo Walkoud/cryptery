@@ -45,6 +45,35 @@ PIN ──PBKDF2(salt, 150k)──> KEK ──AES-GCM──> DEK (256 bits, alé
   JSON chiffré, écrit de façon atomique.
 * Une clé perdue = données définitivement illisibles. C'est le prix du chiffrement local.
 
+## Que se passe-t-il quand on ajoute un média ?
+
+**C'est une copie, pas un déplacement.** Le fichier d'origine reste dans la galerie du
+téléphone ; Cryptery en chiffre une copie dans son stockage privé (AES-256-GCM).
+Conséquences :
+
+* le média est **en double** sur le téléphone (galerie + coffre) tant que vous ne
+  supprimez pas l'original ;
+* supprimer un média dans Cryptery ne touche jamais la galerie d'origine, et inversement ;
+* l'import ne demande **aucune permission** : l'accès aux fichiers choisis (partage,
+  sélecteur système) est accordé par le système, média par média.
+
+Le seul cas où Cryptery supprime l'original, c'est si vous cochez explicitement
+**« Supprimer les originaux de ma galerie »** dans l'assistant d'après-import. La
+suppression passe alors par `MediaStore.createDeleteRequest` : **Android affiche sa propre
+fenêtre de confirmation** (« Autoriser Cryptery à supprimer 3 photos ? »), et rien n'est
+supprimé sans votre accord. Ce n'est proposé que pour les médias que le système accepte de
+supprimer (URI MediaStore brutes) et à partir d'Android 11.
+
+## Assistant juste après l'import
+
+Dès qu'un import se termine (partage, sélecteur photos ou fichiers), une fenêtre propose :
+
+* un champ **Tags** (avec les tags existants en un clic) ;
+* **Ajouter à un album** (album existant ou nouveau, créé à la volée) ;
+* la case **Supprimer les originaux de ma galerie** quand c'est possible ;
+* deux boutons : **Appliquer** ou **Plus tard** (les médias sont déjà dans le coffre,
+  on pourra les ranger depuis la sélection multiple).
+
 ## Partager vers Cryptery
 
 Une image ou une vidéo partagée depuis la galerie du téléphone (ou toute autre application)
@@ -147,6 +176,9 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
   immédiatement dans le lecteur (H.264 décodé depuis le conteneur).
 * **Bouton retour** : détail → galerie, puis reste dans l'application (activité toujours
   au premier plan) ; retour depuis l'éditeur → écran précédent.
+* **Assistant d'après-import** : après un import, la fenêtre s'ouvre ; un clic sur un tag
+  suggéré + « Nouvel album… » + nom + « Appliquer » crée l'album et applique le tag
+  (vérifié : 2 albums, recherche retrouvant le média par son tag).
 * Non vérifié : rendu visuel exact (l'émulateur était sans écran, donc pas de capture),
   et le comportement sur un vrai téléphone avec de gros volumes.
 

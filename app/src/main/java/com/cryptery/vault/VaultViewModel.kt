@@ -61,6 +61,12 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
     var pendingShareCount by mutableStateOf(0)
         private set
 
+    /** Dernier lot importé : sert à proposer tags / album / suppression des originaux. */
+    data class ImportBatch(val ids: List<String>, val uris: List<Uri>)
+
+    var lastImport by mutableStateOf<ImportBatch?>(null)
+        private set
+
     /** Création du code (premier lancement) ou déverrouillage. */
     fun submitPin(pin: String) {
         if (busy) return
@@ -143,17 +149,19 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             progress = 0 to uris.size
-            val count = withContext(Dispatchers.IO) {
+            val ids = withContext(Dispatchers.IO) {
                 r.import(uris, mimeHint) { done, total ->
                     progress = done to total
                 }
             }
             progress = null
+            val count = ids.size
             message = if (count == uris.size) {
                 "$count média${if (count > 1) "s" else ""} importé${if (count > 1) "s" else ""}"
             } else {
                 "$count / ${uris.size} importés (certains fichiers ont échoué)"
             }
+            if (ids.isNotEmpty()) lastImport = ImportBatch(ids, uris)
         }
     }
 
@@ -205,6 +213,10 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toast(text: String) {
         message = text
+    }
+
+    fun clearLastImport() {
+        lastImport = null
     }
 
     fun clearMessage() {

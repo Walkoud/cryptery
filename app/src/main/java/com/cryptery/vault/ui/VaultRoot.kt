@@ -2,6 +2,7 @@ package com.cryptery.vault.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -64,10 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.app.Activity
+import android.os.Build
+import android.provider.MediaStore
 import com.cryptery.vault.LockGuard
 import com.cryptery.vault.VaultViewModel
 import com.cryptery.vault.data.Filters
@@ -134,6 +139,17 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     ) { uris ->
         LockGuard.end()
         if (uris.isNotEmpty()) vm.importUris(uris)
+    }
+
+    val context = LocalContext.current
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            vm.toast("Originaux supprimés de la galerie")
+        } else {
+            vm.toast("Suppression des originaux annulée")
+        }
     }
 
     LaunchedEffect(vm.message) {
@@ -687,6 +703,52 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
         )
 
         null -> Unit
+    }
+
+    // ------------------------------------------------- assistant après import
+
+    val batch = vm.lastImport
+    if (batch != null) {
+        val canDelete = remember(batch) {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && batch.uris.isNotEmpty() &&
+                // Seules les URI MediaStore brutes (galerie, appareil photo) sont
+                // supprimables via createDeleteRequest. Les URI SAF / picker ne le sont pas.
+                batch.uris.all { uri ->
+                    val first = uri.pathSegments.firstOrNull()
+                    uri.authority == MediaStore.AUTHORITY &&
+                        (first == "external" || first == "external_primary")
+                }
+        }
+        PostImportDialog(
+            count = batch.ids.size,
+            albums = data.albums.sortedBy { it.name.lowercase() },
+            suggestions = allTags,
+            canDeleteOriginals = canDelete,
+            onApply = { tags, albumId, newAlbumName, deleteOriginals ->
+                val ids = batch.ids.toSet()
+                scope.launch {
+                    if (!newAlbumName.isNullOrBlank()) {
+                        val album = repo.createAlbum(newAlbumName, ids)
+                        if (album == null) vm.toast("Nom d'album invalide")
+                    } else if (albumId != null) {
+                        repo.addToAlbum(ids, albumId)
+                    }
+                    if (tags.isNotEmpty()) repo.addTags(ids, tags)
+                }
+                if (deleteOriginals) {
+                    try {
+                        val request = MediaStore.createDeleteRequest(context.contentResolver, batch.uris)
+                        deleteLauncher.launch(
+                            IntentSenderRequest.Builder(request.intentSender).build()
+                        )
+                    } catch (e: Exception) {
+                        vm.toast("Suppression des originaux impossible")
+                    }
+                }
+                vm.clearLastImport()
+            },
+            onDismiss = { vm.clearLastImport() }
+        )
     }
 }
 
