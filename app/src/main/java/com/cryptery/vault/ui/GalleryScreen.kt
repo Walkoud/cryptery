@@ -256,6 +256,29 @@ fun GalleryScreen(
                     }
                 )
             }
+            val durationLabel = filters.durationLabel
+            if (durationLabel != null) {
+                InputChip(
+                    selected = true,
+                    onClick = {
+                        onFiltersChange(filters.copy(minDurationMs = 0L, maxDurationMs = 0L))
+                    },
+                    label = { Text("Vidéo $durationLabel", fontSize = 12.sp) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Filled.Clear,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickableNoRipple {
+                                    onFiltersChange(
+                                        filters.copy(minDurationMs = 0L, maxDurationMs = 0L)
+                                    )
+                                }
+                        )
+                    }
+                )
+            }
             filters.excludedTags.forEach { tag ->
                 InputChip(
                     selected = true,

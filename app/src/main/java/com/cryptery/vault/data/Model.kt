@@ -149,6 +149,10 @@ data class Filters(
     /** Personnes exclues : un média contenant l'un de ces visages est écarté. */
     val excludedPersonIds: Set<String> = emptySet(),
     val kind: KindFilter = KindFilter.ALL,
+    /** Durée minimale (ms) des vidéos ; 0 = pas de limite. */
+    val minDurationMs: Long = 0L,
+    /** Durée maximale (ms) des vidéos ; 0 = pas de limite. */
+    val maxDurationMs: Long = 0L,
     val sort: SortOrder = SortOrder.DATE_DESC,
     val favoritesOnly: Boolean = false
 ) {
@@ -161,8 +165,19 @@ data class Filters(
             personId != null,
             excludedPersonIds.isNotEmpty(),
             kind != KindFilter.ALL,
+            minDurationMs > 0L || maxDurationMs > 0L,
             favoritesOnly
         ).count { it }
+
+    /** Libellé court du filtre de durée, ou null. */
+    val durationLabel: String?
+        get() = when {
+            minDurationMs > 0L && maxDurationMs > 0L ->
+                ">= ${minDurationMs / 1000}s et <= ${maxDurationMs / 1000}s"
+            minDurationMs > 0L -> ">= ${minDurationMs / 1000}s"
+            maxDurationMs > 0L -> "<= ${maxDurationMs / 1000}s"
+            else -> null
+        }
 }
 
 object Search {
@@ -214,6 +229,12 @@ object Search {
                     filters.excludedPersonIds.contains(face.personId)
             }
             if (hasExcluded) return false
+        }
+        // Filtre de duree : ne concerne que les videos (les images sont ecartees).
+        if (filters.minDurationMs > 0L || filters.maxDurationMs > 0L) {
+            if (!item.isVideo) return false
+            if (filters.minDurationMs > 0L && item.durationMs < filters.minDurationMs) return false
+            if (filters.maxDurationMs > 0L && item.durationMs > filters.maxDurationMs) return false
         }
         if (filters.favoritesOnly && item.tags.none { fold(it) == "favori" }) return false
         val q = fold(filters.query).trim()

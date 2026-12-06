@@ -226,6 +226,36 @@ class VaultFormatTest {
     }
 
     @Test
+    fun `filtre duree des videos`() {
+        val long = item("1", "long.mp4", video = true).copy(durationMs = 120_000)
+        val short = item("2", "court.mp4", video = true).copy(durationMs = 8_000)
+        val photo = item("3", "photo.jpg")
+        val data = VaultData(items = listOf(long, short, photo))
+
+        // Plus de 30 s : seule la video longue, les images sont ecartees.
+        assertEquals(
+            listOf("1"),
+            Search.apply(data.items, Filters(minDurationMs = 30_000), data).map { it.id }
+        )
+        // Moins de 30 s : seule la video courte.
+        assertEquals(
+            listOf("2"),
+            Search.apply(data.items, Filters(maxDurationMs = 30_000), data).map { it.id }
+        )
+        // Intervalle 5 s - 30 s.
+        assertEquals(
+            listOf("2"),
+            Search.apply(
+                data.items,
+                Filters(minDurationMs = 5_000, maxDurationMs = 30_000),
+                data
+            ).map { it.id }
+        )
+        // Aucun filtre : tout revient.
+        assertEquals(3, Search.apply(data.items, Filters(), data).size)
+    }
+
+    @Test
     fun `filtre type image ou video`() {
         val data = VaultData(
             items = listOf(

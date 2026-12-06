@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -140,6 +141,68 @@ fun FilterDialog(
                     }
                 }
 
+                SectionTitle("Durée des vidéos")
+                Column {
+                    Text(
+                        durationSummary(draft.minDurationMs, draft.maxDurationMs),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    RangeSlider(
+                        value = draft.minDurationMs.toFloat()..
+                            (if (draft.maxDurationMs > 0L) draft.maxDurationMs.toFloat()
+                            else MAX_DURATION_MS.toFloat()),
+                        onValueChange = { range ->
+                            val min = range.start.toLong()
+                            val max = range.endInclusive.toLong()
+                            draft = draft.copy(
+                                minDurationMs = if (min < 1000L) 0L else min,
+                                maxDurationMs = if (max >= MAX_DURATION_MS - 500L) 0L else max
+                            )
+                        },
+                        valueRange = 0f..MAX_DURATION_MS.toFloat()
+                    )
+                    Text("Plus de :", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(5_000L, 15_000L, 30_000L, 60_000L, 180_000L).forEach { value ->
+                            FilterChip(
+                                selected = draft.minDurationMs == value,
+                                onClick = {
+                                    draft = draft.copy(
+                                        minDurationMs = if (draft.minDurationMs == value) 0L else value
+                                    )
+                                },
+                                label = { Text("${value / 1000} s", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Text("Moins de :", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(5_000L, 15_000L, 30_000L, 60_000L, 180_000L).forEach { value ->
+                            FilterChip(
+                                selected = draft.maxDurationMs == value,
+                                onClick = {
+                                    draft = draft.copy(
+                                        maxDurationMs = if (draft.maxDurationMs == value) 0L else value
+                                    )
+                                },
+                                label = { Text("${value / 1000} s", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    if (draft.minDurationMs > 0L || draft.maxDurationMs > 0L) {
+                        TextButton(onClick = {
+                            draft = draft.copy(minDurationMs = 0L, maxDurationMs = 0L)
+                        }) { Text("Toutes les durées", fontSize = 11.sp) }
+                    }
+                }
+
                 SectionTitle("Tri")
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -176,6 +239,16 @@ fun FilterDialog(
             }
         }
     )
+}
+
+private const val MAX_DURATION_MS = 600_000L
+
+private fun durationSummary(minMs: Long, maxMs: Long): String = when {
+    minMs > 0L && maxMs > 0L ->
+        "Vidéos de ${minMs / 1000} s à ${maxMs / 1000} s"
+    minMs > 0L -> "Vidéos de plus de ${minMs / 1000} s"
+    maxMs > 0L -> "Vidéos de moins de ${maxMs / 1000} s"
+    else -> "Toutes les durées (le filtre ne garde que les vidéos)"
 }
 
 @Composable

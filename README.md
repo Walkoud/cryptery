@@ -21,7 +21,7 @@ réseau n'est possible : le manifeste ne demande **même pas la permission INTER
 | Albums | Création, renommage, suppression ; plusieurs albums par média. Onglet **Tags** : chaque tag devient un album automatique |
 | Dates | Date d'origine conservée (EXIF, MediaStore, métadonnées vidéo) et utilisée pour le tri et l'affichage |
 | Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
-| Filtres avancés | Type (images seules / vidéos seules), tags inclus, **tags exclus**, **personnes exclues**, tri |
+| Filtres avancés | Type (images seules / vidéos seules), tags inclus, **tags exclus**, **personnes exclues**, **durée des vidéos** (plus/moins de X s), tri |
 | Sélection multiple | Appui long, puis glisser le doigt sur les voisins ; « Tout sélectionner » sur le résultat filtré |
 | Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité — **désactivable** dans Réglages |
 | Personnes | Sélection multiple (appui long) → fusionner des groupes, taguer, ranger en album, supprimer |
@@ -95,6 +95,9 @@ Le bouton **Filtres** (à côté des puces rapides) ouvre un panneau avec :
 * **Sans ces tags (exclus)** : un média portant l'un de ces tags est écarté — c'est la
   négation, combinable avec la recherche texte ;
 * **Sans ces personnes (exclues)** : retire les médias où figure un visage sélectionné ;
+* **Durée des vidéos** : curseur début/fin (0 à 10 min) et raccourcis « plus de / moins
+  de 5 s, 15 s, 30 s, 1 min, 3 min ». Dès qu'une borne est posée, seules les vidéos
+  correspondantes restent (les photos sont écartées) ;
 * **Tri** : récents, anciens, nom, taille.
 
 Les exclusions actives apparaissent sous forme de puces « ≠ … » retirables d'un tap, et le
@@ -241,6 +244,8 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
   (6 restants).
 * **Filtres avancés** : exclusion du tag « vacances… » → 3 / 9 médias, puce « ≠ vacances… »
   affichée et badge « Filtres (1) ».
+* **Filtre de durée** : « plus de 5 s » → 2 / 11 médias (les deux montages de 0:07 et 0:10),
+  puce « Vidéo >= 5s » ; test unitaire couvrant plus de / moins de / intervalle.
 * **Aperçu de coupe** : éditeur ouvert sur une vidéo → vignette d'aperçu à l'instant du
   curseur, puis « Couper » → « Image à 0:01 » dans la fenêtre de découpe.
 * **Albums** : bouton « Nouvel album » toujours visible en haut de la liste ; dans
