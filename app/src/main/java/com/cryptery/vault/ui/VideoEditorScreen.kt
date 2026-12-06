@@ -37,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.cryptery.vault.data.MediaItem
 import com.cryptery.vault.data.Repo
 import com.cryptery.vault.data.formatDuration
+import com.cryptery.vault.media.VaultCompositionPlayer
 import com.cryptery.vault.media.VaultVideoPlayer
 import com.cryptery.vault.media.VideoComposer
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +148,7 @@ fun VideoEditorScreen(
     var progress by remember { mutableStateOf(0f) }
     var splitTarget by remember { mutableStateOf<EditClip?>(null) }
     var playingClip by remember { mutableStateOf<EditClip?>(null) }
+    var showPreview by remember { mutableStateOf(false) }
     // Position de l'aperçu par extrait (suit le curseur manipulé).
     val previewPos = remember { mutableStateMapOf<String, Long>() }
 
@@ -235,18 +238,39 @@ fun VideoEditorScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        Button(
-                            onClick = { startRender() },
-                            enabled = clips.isNotEmpty(),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                Icons.Filled.Movie,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Fusionner ${clips.size} extrait${if (clips.size > 1) "s" else ""}")
+                            OutlinedButton(
+                                onClick = { showPreview = true },
+                                enabled = clips.isNotEmpty(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Aperçu", fontSize = 13.sp)
+                            }
+                            Button(
+                                onClick = { startRender() },
+                                enabled = clips.isNotEmpty(),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Movie,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Fusionner${if (clips.size > 1) " (${clips.size})" else ""}",
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -390,6 +414,41 @@ fun VideoEditorScreen(
             }
             item { Spacer(Modifier.height(8.dp)) }
         }
+    }
+
+    if (showPreview) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showPreview = false },
+            title = { Text("Aperçu du montage") },
+            text = {
+                Column {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black)
+                    ) {
+                        VaultCompositionPlayer(
+                            repo = repo,
+                            clips = clips.map { VideoComposer.Clip(it.mediaId, it.startMs, it.endMs) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${clips.size} extrait${if (clips.size > 1) "s" else ""} enchaîné${if (clips.size > 1) "s" else ""}, " +
+                            "durée ${formatDuration(totalMs)}. Lecture directe depuis le coffre, " +
+                            "rien n'est encore enregistré.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPreview = false }) { Text("Fermer") }
+            }
+        )
     }
 
     val playing = playingClip

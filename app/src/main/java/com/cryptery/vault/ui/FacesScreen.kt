@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,6 +77,8 @@ fun FacesScreen(
     onThresholdChange: (Float) -> Unit,
     onRecluster: () -> Unit,
     onCreateAlbums: () -> Unit,
+    faceEnabled: Boolean,
+    onFaceEnabledChange: (Boolean) -> Unit,
     onOpenPerson: (String) -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -109,7 +112,18 @@ fun FacesScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Face, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Visages (100 % local)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(
+                                "Visages (100 % local)",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text("Activé", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(4.dp))
+                            Switch(
+                                checked = faceEnabled,
+                                onCheckedChange = onFaceEnabledChange
+                            )
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(

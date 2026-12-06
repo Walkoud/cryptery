@@ -23,7 +23,7 @@ réseau n'est possible : le manifeste ne demande **même pas la permission INTER
 | Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
 | Filtres avancés | Type (images seules / vidéos seules), tags inclus, **tags exclus**, **personnes exclues**, tri |
 | Sélection multiple | Appui long, puis glisser le doigt sur les voisins ; « Tout sélectionner » sur le résultat filtré |
-| Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité |
+| Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité — **désactivable** dans Réglages |
 | Personnes | Sélection multiple (appui long) → fusionner des groupes, taguer, ranger en album, supprimer |
 | Auto-rangement | « 1 album par personne » / « Taguer avec son nom » |
 | Lecture vidéo | ExoPlayer branché sur un `DataSource` qui déchiffre à la volée (aucun fichier en clair) ; panneau d'infos masqué pour ne pas gêner les contrôles |
@@ -150,6 +150,12 @@ Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est s�
 
 ## Reconnaissance des visages (local)
 
+**Optionnelle.** Menu ⋮ → **Réglages** → interrupteur « Reconnaissance des visages »
+(également présent dans l'écran Visages). Désactivée : plus aucune analyse à l'import,
+l'onglet **Visages** disparaît de la barre du bas, le modèle 23 Mo n'est pas chargé
+(imports plus rapides, moins de mémoire). Les groupes déjà créés sont conservés et
+reviennent si vous réactivez.
+
 * **Détection** : ML Kit Face Detection, modèle **embarqué** dans l'APK (pas de Play Services,
   pas de téléchargement).
 * **Empreinte** : `facenet.tflite` (~23 Mo) embarqué dans `app/src/main/assets/`.
@@ -244,6 +250,14 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Dates d'origine** : une photo dont l'EXIF indique 2019 est affichée
   « 04/05/2019 12:34 · importé le 06/12/26 » et se range à sa place chronologique.
 * **Aperçu de l'éditeur** : un tap sur la vignette ouvre « Lecture · … » avec le lecteur.
+* **Aperçu du montage complet** : bouton « Aperçu » → les extraits sont enchaînés dans le
+  lecteur (playlist ExoPlayer avec clipping), durée totale affichée, sans aucun rendu.
+* **Après fusion** : fenêtre « Montage enregistré » avec tags + album pour le montage et la
+  case « Ranger les 2 clips utilisés dans l'album « trash_edited » » (cochée par défaut) ;
+  appliqué → album **trash_edited** créé avec les clips d'origine (vérifié : 3 albums,
+  trash_edited = 2 médias, 11 médias au total).
+* **Visages désactivables** : Réglages → off → l'onglet Visages disparaît (barre réduite à
+  Albums + Galerie) ; réactivation → l'onglet revient.
 * **Défilement** : après lecture d'un média, le retour conserve la position de la grille.
 * **Visages multi-sélection** : seuil à 0,84 + « Regrouper à nouveau » → 4 personnes ;
   appui long sur deux d'entre elles → barre d'actions (« 2 personnes sélectionnées »,

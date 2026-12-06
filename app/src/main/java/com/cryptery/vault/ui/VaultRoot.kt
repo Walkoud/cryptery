@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -96,15 +97,23 @@ sealed interface AppDialog {
     data class RenamePerson(val id: String) : AppDialog
     data class MergePerson(val id: String) : AppDialog
     data class ChangePin(val step: Int) : AppDialog
+    data class Settings(val dummy: Int = 0) : AppDialog
     data object ClearAll : AppDialog
     data object About : AppDialog
 }
+
+private data class PostMergeState(
+    val newId: String,
+    val newName: String,
+    val sourceIds: Set<String>
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     val data by repo.state.collectAsStateWithLifecycle()
     val threshold by repo.threshold.collectAsStateWithLifecycle()
+    val faceEnabled by repo.faceEnabled.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var tab by rememberSaveable { mutableIntStateOf(1) }
@@ -117,6 +126,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     // Conserve la position de défilement de la galerie quand on ouvre/ferme un média.
     val galleryGridState = rememberLazyGridState()
     var editorClips by remember { mutableStateOf<List<EditClip>?>(null) }
+    var editorSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var postMerge by remember { mutableStateOf<PostMergeState?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     val visible = remember(data, filters) { Search.apply(data.items, filters, data) }
@@ -157,6 +168,10 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
         }
     }
 
+    LaunchedEffect(faceEnabled) {
+        if (!faceEnabled && tab == 2) tab = 1
+    }
+
     LaunchedEffect(vm.message) {
         val text = vm.message
         if (text != null) {
@@ -191,7 +206,11 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                 editorClips = null
                 selected = emptySet()
                 tab = 1
-                detailId = item.id
+                postMerge = PostMergeState(
+                    newId = item.id,
+                    newName = item.name,
+                    sourceIds = editorSourceIds - item.id
+                )
                 vm.toast("Montage enregistré : ${item.name}")
             },
             onMessage = { msg -> vm.toast(msg) }
@@ -215,6 +234,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
             onEditVideo = { id ->
                 val item = data.items.firstOrNull { it.id == id }
                 if (item != null) {
+                    editorSourceIds = setOf(item.id)
                     editorClips = listOf(
                         EditClip(
                             mediaId = item.id,
@@ -295,6 +315,13 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                                         }
                                     )
                                     DropdownMenuItem(
+                                        text = { Text("Réglages") },
+                                        onClick = {
+                                            menu = false
+                                            dialog = AppDialog.Settings()
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Changer le code") },
                                         onClick = {
                                             menu = false
@@ -335,6 +362,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             BarAction(Icons.Filled.Folder, "Album") { dialog = AppDialog.AlbumPick(selected) }
                             if (videoSelection.isNotEmpty()) {
                                 BarAction(Icons.Filled.Movie, "Éditer") {
+                                    editorSourceIds = videoSelection.map { it.id }.toSet()
                                     editorClips = videoSelection.map { item ->
                                         EditClip(
                                             mediaId = item.id,
@@ -364,12 +392,14 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
                             label = { Text("Galerie", fontSize = 10.sp) }
                         )
-                        NavigationBarItem(
-                            selected = tab == 2,
-                            onClick = { tab = 2 },
-                            icon = { Icon(Icons.Filled.Face, contentDescription = null) },
-                            label = { Text("Visages", fontSize = 10.sp) }
-                        )
+                        if (faceEnabled) {
+                            NavigationBarItem(
+                                selected = tab == 2,
+                                onClick = { tab = 2 },
+                                icon = { Icon(Icons.Filled.Face, contentDescription = null) },
+                                label = { Text("Visages", fontSize = 10.sp) }
+                            )
+                        }
                     }
                 }
             },
@@ -448,6 +478,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         onThresholdChange = { repo.setThreshold(it) },
                         onRecluster = { vm.recluster(threshold) },
                         onCreateAlbums = { vm.albumsFromPersons() },
+                        faceEnabled = faceEnabled,
+                        onFaceEnabledChange = { repo.setFaceEnabled(it) },
                         onOpenPerson = { dialog = AppDialog.PersonMenu(it) },
                         onMessage = { msg -> vm.toast(msg) }
                     )
@@ -717,6 +749,43 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
             }
         }
 
+        is AppDialog.Settings -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Réglages") },
+            text = {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = faceEnabled,
+                            onCheckedChange = { repo.setFaceEnabled(it) }
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Reconnaissance des visages", fontSize = 14.sp)
+                            Text(
+                                if (faceEnabled) {
+                                    "Activée : analyse à l'import et onglet Visages."
+                                } else {
+                                    "Désactivée : aucun visage analysé, onglet masqué. " +
+                                        "Les groupes déjà créés sont conservés."
+                                },
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "L'analyse se fait entièrement sur l'appareil (modèle FaceNet embarqué, " +
+                            "23 Mo). La désactiver accélère les imports et allège la mémoire.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Fermer") } }
+        )
+
         AppDialog.ClearAll -> ConfirmDialog(
             title = "Vider le coffre ?",
             text = "Tous les médias, tags et albums seront définitivement supprimés.",
@@ -799,6 +868,41 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                 vm.clearLastImport()
             },
             onDismiss = { vm.clearLastImport() }
+        )
+    }
+
+    // ------------------------------------------------- après fusion vidéo
+
+    val merged = postMerge
+    if (merged != null) {
+        PostMergeDialog(
+            newName = merged.newName,
+            clipCount = merged.sourceIds.size,
+            albums = data.albums.sortedBy { it.name.lowercase() },
+            suggestions = allTags,
+            onApply = { tags, albumId, newAlbumName, trashSources ->
+                val newId = merged.newId
+                val sourceIds = merged.sourceIds
+                scope.launch {
+                    if (!newAlbumName.isNullOrBlank()) {
+                        repo.createAlbum(newAlbumName, setOf(newId))
+                    } else if (albumId != null) {
+                        repo.addToAlbum(setOf(newId), albumId)
+                    }
+                    if (tags.isNotEmpty()) repo.addTags(setOf(newId), tags)
+                    if (trashSources && sourceIds.isNotEmpty()) {
+                        val trash = repo.createAlbum("trash_edited")
+                        if (trash != null) repo.addToAlbum(sourceIds, trash.id)
+                        vm.toast("${sourceIds.size} clip(s) rangés dans « trash_edited »")
+                    }
+                }
+                detailId = newId
+                postMerge = null
+            },
+            onDismiss = {
+                detailId = merged.newId
+                postMerge = null
+            }
         )
     }
 }

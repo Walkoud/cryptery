@@ -37,6 +37,15 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
     private val _threshold = MutableStateFlow(prefs.getFloat("face_threshold", 0.62f))
     val threshold: StateFlow<Float> = _threshold.asStateFlow()
 
+    /** Reconnaissance des visages activable / désactivable (modèle 23 Mo + analyse). */
+    private val _faceEnabled = MutableStateFlow(prefs.getBoolean("face_enabled", true))
+    val faceEnabled: StateFlow<Boolean> = _faceEnabled.asStateFlow()
+
+    fun setFaceEnabled(value: Boolean) {
+        _faceEnabled.value = value
+        prefs.edit().putBoolean("face_enabled", value).apply()
+    }
+
     suspend fun load() = meta.load()
 
     fun setThreshold(value: Float) {
@@ -97,10 +106,12 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
                 val item = store.importUri(uri, mimeHint)
                 meta.update { it.copy(items = it.items + item) }
                 imported.add(item.id)
-                // Analyse des visages immédiate (1 média à la fois pour rester fluide)
-                try {
-                    analyzeFaces(listOf(item.id)) { _, _ -> }
-                } catch (_: Exception) {
+                // Analyse des visages immédiate si la fonction est activée.
+                if (_faceEnabled.value) {
+                    try {
+                        analyzeFaces(listOf(item.id)) { _, _ -> }
+                    } catch (_: Exception) {
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.w("Cryptery", "import échoué pour $uri", e)
@@ -304,6 +315,10 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
         mediaIds: List<String>? = null,
         onProgress: (Int, Int) -> Unit
     ) = withContext(Dispatchers.Default) {
+        if (!_faceEnabled.value) {
+            onProgress(0, 0)
+            return@withContext
+        }
         val snapshot = state.value
         val targets = snapshot.items.filter { item ->
             (mediaIds == null || item.id in mediaIds) && !item.facesAnalyzed
