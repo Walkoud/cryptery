@@ -24,7 +24,7 @@ réseau n'est possible : le manifeste ne demande **même pas la permission INTER
 | Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité |
 | Personnes | Sélection multiple (appui long) → fusionner des groupes, taguer, ranger en album, supprimer |
 | Auto-rangement | « 1 album par personne » / « Taguer avec son nom » |
-| Lecture vidéo | ExoPlayer branché sur un `DataSource` qui déchiffre à la volée (aucun fichier en clair) |
+| Lecture vidéo | ExoPlayer branché sur un `DataSource` qui déchiffre à la volée (aucun fichier en clair) ; panneau d'infos masqué pour ne pas gêner les contrôles |
 | Export | Vers `Download/Cryptery` (Android 10+) |
 | Vie privée | `FLAG_SECURE` (captures d'écran bloquées), verrouillage automatique en arrière-plan |
 | Bouton retour | Ne quitte jamais l'application : il remonte l'historique interne (vidéo → galerie → filtres → accueil) |
@@ -192,6 +192,8 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Montage** : 2 vidéos sélectionnées → éditeur ordonné (ancien → récent), découpe du
   premier clip en deux, fusion des 3 extraits → nouveau média chiffré de 0:07, lu
   immédiatement dans le lecteur (H.264 décodé depuis le conteneur).
+* **Lecteur vidéo** : ouverture sans panneau d'infos en bas (les contrôles du lecteur restent
+  accessibles) ; le panneau s'ouvre avec « Infos ». Sur une image, il reste affiché.
 * **Bouton retour** : détail → galerie, puis reste dans l'application (activité toujours
   au premier plan) ; retour depuis l'éditeur → écran précédent.
 * **Assistant d'après-import** : après un import, la fenêtre s'ouvre ; un clic sur un tag

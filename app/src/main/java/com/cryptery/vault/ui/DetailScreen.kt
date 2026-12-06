@@ -85,8 +85,10 @@ fun DetailScreen(
     val startIndex = items.indexOfFirst { it.id == initialId }.coerceAtLeast(0)
     val pagerState = rememberPagerState(initialPage = startIndex) { items.size }
     val scope = rememberCoroutineScope()
-    var showInfo by remember { mutableStateOf(true) }
     val current = items.getOrNull(pagerState.currentPage) ?: items.first()
+    // Pour une vidéo, le panneau d'infos reste fermé par défaut : il masquerait les
+    // contrôles du lecteur. Il s'ouvre avec le bouton « Infos ».
+    var showInfo by remember(current.id) { mutableStateOf(!current.isVideo) }
 
     Box(
         Modifier
