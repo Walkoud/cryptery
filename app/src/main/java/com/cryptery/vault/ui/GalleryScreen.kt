@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -81,6 +82,8 @@ fun GalleryScreen(
     albumName: String?,
     personName: String?,
     selection: Set<String>,
+    groupByDay: Boolean = true,
+    gridSize: Int = 1,
     gridState: LazyGridState = rememberLazyGridState(),
     onFiltersChange: (Filters) -> Unit,
     onToggleSelect: (String) -> Unit,
@@ -92,6 +95,7 @@ fun GalleryScreen(
     var sortMenu by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val cells = remember(items, groupByDay) { buildGridCells(items, groupByDay) }
 
     // Sélection par glissement : on garde le doigt appuyé, puis on fait glisser
     // sur les médias voisins (comme dans la galerie Android).
@@ -361,7 +365,13 @@ fun GalleryScreen(
         } else {
             LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Adaptive(minSize = 104.dp),
+                columns = GridCells.Adaptive(
+                    minSize = when (gridSize) {
+                        0 -> 76.dp
+                        2 -> 150.dp
+                        else -> 104.dp
+                    }
+                ),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -387,49 +397,33 @@ fun GalleryScreen(
                     }
                     .clickableNoRipple { keyboard?.hide() }
             ) {
-                items(items, key = { it.id }) { item ->
-                    val selected = selection.contains(item.id)
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .onGloballyPositioned { itemRects[item.id] = it.boundsInWindow() }
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable {
-                                if (selection.isEmpty()) onOpen(item.id) else onToggleSelect(item.id)
-                            }
-                    ) {
-                        MediaThumb(repo, item, Modifier.fillMaxSize())
-                        if (selected) {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0x55000000))
-                                    .border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
-                            )
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(20.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                    .padding(3.dp)
-                            )
+                items(
+                    count = cells.size,
+                    key = { index ->
+                        when (val cell = cells[index]) {
+                            is GridCell.Day -> "day-" + cell.key
+                            is GridCell.Media -> cell.item.id
                         }
-                        if (item.tags.isNotEmpty() && !selected) {
-                            Text(
-                                "⚪ ${item.tags.size}",
-                                fontSize = 9.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(4.dp)
-                            )
-                        }
+                    },
+                    span = { index ->
+                        if (cells[index] is GridCell.Day) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                    }
+                ) { index ->
+                    when (val cell = cells[index]) {
+                        is GridCell.Day -> DayHeader(
+                            label = cell.label,
+                            count = cell.count,
+                            first = index == 0
+                        )
+                        is GridCell.Media -> MediaCell(
+                            repo = repo,
+                            item = cell.item,
+                            selected = selection.contains(cell.item.id),
+                            selectionActive = selection.isNotEmpty(),
+                            onOpen = onOpen,
+                            onToggleSelect = onToggleSelect,
+                            onPositioned = { rect -> itemRects[cell.item.id] = rect }
+                        )
                     }
                 }
             }

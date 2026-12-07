@@ -41,6 +41,24 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
     private val _faceEnabled = MutableStateFlow(prefs.getBoolean("face_enabled", true))
     val faceEnabled: StateFlow<Boolean> = _faceEnabled.asStateFlow()
 
+    /** Affichage : grouper la galerie par jour (date + espacement). */
+    private val _groupByDay = MutableStateFlow(prefs.getBoolean("group_by_day", true))
+    val groupByDay: StateFlow<Boolean> = _groupByDay.asStateFlow()
+
+    fun setGroupByDay(value: Boolean) {
+        _groupByDay.value = value
+        prefs.edit().putBoolean("group_by_day", value).apply()
+    }
+
+    /** Taille des vignettes : 0 compact, 1 normal, 2 grand. */
+    private val _gridSize = MutableStateFlow(prefs.getInt("grid_size", 1))
+    val gridSize: StateFlow<Int> = _gridSize.asStateFlow()
+
+    fun setGridSize(value: Int) {
+        _gridSize.value = value
+        prefs.edit().putInt("grid_size", value).apply()
+    }
+
     fun setFaceEnabled(value: Boolean) {
         _faceEnabled.value = value
         prefs.edit().putBoolean("face_enabled", value).apply()

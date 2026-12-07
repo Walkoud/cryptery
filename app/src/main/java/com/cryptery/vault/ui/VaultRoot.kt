@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
@@ -50,6 +51,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -79,6 +82,7 @@ import com.cryptery.vault.LockGuard
 import com.cryptery.vault.VaultViewModel
 import com.cryptery.vault.data.Filters
 import com.cryptery.vault.data.Repo
+import com.cryptery.vault.data.SortOrder
 import com.cryptery.vault.data.Search
 import kotlinx.coroutines.launch
 
@@ -114,6 +118,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     val data by repo.state.collectAsStateWithLifecycle()
     val threshold by repo.threshold.collectAsStateWithLifecycle()
     val faceEnabled by repo.faceEnabled.collectAsStateWithLifecycle()
+    val groupByDay by repo.groupByDay.collectAsStateWithLifecycle()
+    val gridSize by repo.gridSize.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var tab by rememberSaveable { mutableIntStateOf(1) }
@@ -298,6 +304,9 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             }
                         },
                         actions = {
+                            IconButton(onClick = { dialog = AppDialog.Settings() }) {
+                                Icon(Icons.Filled.Settings, contentDescription = "Paramètres")
+                            }
                             IconButton(onClick = { vm.lock() }) {
                                 Icon(Icons.Filled.Lock, contentDescription = "Verrouiller")
                             }
@@ -459,6 +468,10 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         albumName = albumName,
                         personName = personName,
                         selection = selected,
+                        groupByDay = groupByDay && filters.sort.let {
+                            it == SortOrder.DATE_DESC || it == SortOrder.DATE_ASC
+                        },
+                        gridSize = gridSize,
                         gridState = galleryGridState,
                         onFiltersChange = { filters = it },
                         onToggleSelect = { id ->
@@ -772,6 +785,45 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                                 },
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = groupByDay,
+                            onCheckedChange = { repo.setGroupByDay(it) }
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Grouper les médias par jour", fontSize = 14.sp)
+                            Text(
+                                if (groupByDay) {
+                                    "Un espacement et la date séparent chaque journée " +
+                                        "(quand le tri est par date)."
+                                } else {
+                                    "Grille continue, sans séparation ni date."
+                                },
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Taille des vignettes", fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        listOf(
+                            "Compact" to 0,
+                            "Normal" to 1,
+                            "Grand" to 2
+                        ).forEach { (label, value) ->
+                            FilterChip(
+                                selected = gridSize == value,
+                                onClick = { repo.setGridSize(value) },
+                                label = { Text(label, fontSize = 11.sp) },
+                                modifier = Modifier.padding(end = 6.dp)
                             )
                         }
                     }

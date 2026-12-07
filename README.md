@@ -151,6 +151,21 @@ Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est s�
   l'application, puis il est supprimé. Les sources, elles, ne sont jamais déchiffrées sur
   disque : le Transformer lit le coffre via le même `DataSource` que le lecteur.
 
+## Paramètres d'affichage
+
+Bouton **⚙ Paramètres** dans la barre du haut (aussi dans le menu ⋮ → Réglages) :
+
+* **Grouper les médias par jour** (activé par défaut) : la galerie insère un **en-tête de
+  date** (« Aujourd'hui », « Hier », puis « Dimanche 6 décembre 2026 ») suivi du nombre de
+  médias, et **espace les groupes** de 16 dp. Le groupement suit la date réelle des médias
+  (`takenAt`) et ne s'applique que si le tri est par date.
+* **Taille des vignettes** : Compact (grille plus dense), Normal (défaut), Grand
+  (vignettes ~150 dp).
+* **Reconnaissance des visages** : activable/désactivable (voir plus bas).
+
+Les trois réglages sont persistés (`SharedPreferences` « cryptery_settings ») et appliqués
+immédiatement.
+
 ## Reconnaissance des visages (local)
 
 **Optionnelle.** Menu ⋮ → **Réglages** → interrupteur « Reconnaissance des visages »
@@ -275,6 +290,9 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Plein écran sur une image** : un tap sur la photo masque la barre du haut et le panneau
   d'infos (il ne reste que l'image), un second tap les ramène — vérifié par la hiérarchie UI
   (plus aucun bouton Retour/Tags/Infos en plein écran).
+* **Groupement par jour** : en-têtes « Hier · 1 média » puis « Dimanche 6 décembre ·
+  12 médias », désactivation → grille continue ; taille « Grand » → 2 colonnes de 524 px,
+  « Normal » → 3 colonnes de 346 px (mesuré dans la hiérarchie UI de l'émulateur).
 * **Visages désactivables** : Réglages → off → l'onglet Visages disparaît (barre réduite à
   Albums + Galerie) ; réactivation → l'onglet revient.
 * **Défilement** : après lecture d'un média, le retour conserve la position de la grille.
