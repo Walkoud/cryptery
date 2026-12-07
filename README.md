@@ -161,6 +161,9 @@ Bouton **⚙ Paramètres** dans la barre du haut (aussi dans le menu ⋮ → Ré
   (`takenAt`) et ne s'applique que si le tri est par date.
 * **Taille des vignettes** : Compact (grille plus dense), Normal (défaut), Grand
   (vignettes ~150 dp).
+* **Bouton « remonter en haut »** : dès que la galerie est descendue, un bouton rond avec une
+  flèche apparaît au centre en bas ; un tap ramène en haut de la liste (animation).
+  Il disparaît tout seul une fois en haut.
 * **Reconnaissance des visages** : activable/désactivable (voir plus bas).
 
 Les trois réglages sont persistés (`SharedPreferences` « cryptery_settings ») et appliqués
@@ -290,6 +293,9 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Plein écran sur une image** : un tap sur la photo masque la barre du haut et le panneau
   d'infos (il ne reste que l'image), un second tap les ramène — vérifié par la hiérarchie UI
   (plus aucun bouton Retour/Tags/Infos en plein écran).
+* **Remonter en haut** : après deux glissements vers le bas → bouton « Remonter en haut »
+  centré en bas (x 511-572 pour un écran de 1080) ; un tap → retour au premier média
+  (« Hier ») et le bouton disparaît.
 * **Groupement par jour** : en-têtes « Hier · 1 média » puis « Dimanche 6 décembre ·
   12 médias », désactivation → grille continue ; taille « Grand » → 2 colonnes de 524 px,
   « Normal » → 3 colonnes de 346 px (mesuré dans la hiérarchie UI de l'émulateur).
