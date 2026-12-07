@@ -338,6 +338,42 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
         Unit
     }
 
+    /** Enregistre un Bitmap comme nouvelle image chiffree dans le coffre. */
+    suspend fun importBitmap(
+        bmp: Bitmap,
+        name: String,
+        tags: List<String> = emptyList(),
+        albumIds: List<String> = emptyList(),
+        takenAt: Long = 0L
+    ): MediaItem = withContext(Dispatchers.IO) {
+        val id = UUID.randomUUID().toString()
+        val dest = mediaFile(id)
+        val width = bmp.width
+        val height = bmp.height
+        val bytes = java.io.ByteArrayOutputStream().use { out ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            out.toByteArray()
+        }
+        val plainSize = java.io.ByteArrayInputStream(bytes).use {
+            VaultFormat.encrypt(it, dest, key)
+        }
+        saveThumb(id, bmp)
+        val now = System.currentTimeMillis()
+        MediaItem(
+            id = id,
+            name = name,
+            mime = "image/jpeg",
+            kind = "image",
+            size = plainSize,
+            addedAt = now,
+            takenAt = if (takenAt > 0L) takenAt else now,
+            width = width,
+            height = height,
+            tags = tags,
+            albumIds = albumIds
+        )
+    }
+
     fun cachedThumb(id: String): Bitmap? = thumbCache.get(id)
 
     suspend fun thumb(id: String): Bitmap? = withContext(Dispatchers.IO) {

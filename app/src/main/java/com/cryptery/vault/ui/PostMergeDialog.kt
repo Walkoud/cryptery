@@ -50,19 +50,22 @@ fun PostMergeDialog(
     clipCount: Int,
     albums: List<Album>,
     suggestions: List<String>,
+    initialTags: String = "",
     onApply: (
         tags: List<String>,
         albumId: String?,
         newAlbumName: String?,
-        trashSources: Boolean
+        trashSources: Boolean,
+        stripSourceTags: Boolean
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var tagsText by remember { mutableStateOf("") }
+    var tagsText by remember { mutableStateOf(initialTags) }
     var albumId by remember { mutableStateOf<String?>(null) }
     var showNewAlbum by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
     var trashSources by remember { mutableStateOf(clipCount > 0) }
+    var stripSourceTags by remember { mutableStateOf(true) }
     var albumMenu by remember { mutableStateOf(false) }
 
     val selectedAlbumName = albums.firstOrNull { it.id == albumId }?.name
@@ -101,9 +104,38 @@ fun PostMergeDialog(
                             )
                         }
                     }
+                    if (trashSources) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Checkbox(
+                                checked = stripSourceTags,
+                                onCheckedChange = { stripSourceTags = it }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Column {
+                                Text(
+                                    "Et leur retirer leurs autres tags",
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "Les clips ne garderont que le tag « trash_edited » : " +
+                                        "ils ne pollueront plus vos recherches ni vos filtres.",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
+                if (initialTags.isNotBlank()) {
+                    Text(
+                        "Tags repris des clips fusionnés (modifiables) :",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 OutlinedTextField(
                     value = tagsText,
                     onValueChange = { tagsText = it },
@@ -188,7 +220,8 @@ fun PostMergeDialog(
                     parseTags(tagsText),
                     albumId,
                     newAlbumName.takeIf { showNewAlbum && it.isNotBlank() },
-                    trashSources
+                    trashSources,
+                    trashSources && stripSourceTags
                 )
             }) { Text("Appliquer") }
         },

@@ -1,6 +1,7 @@
 package com.cryptery.vault.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +77,7 @@ fun DetailScreen(
     onDelete: (String) -> Unit,
     onExport: (String) -> Unit,
     onEditVideo: (String) -> Unit,
+    onExtractFrame: (String) -> Unit,
     onPersonClick: (String) -> Unit,
     onOpenAlbum: (String) -> Unit
 ) {
@@ -89,6 +92,8 @@ fun DetailScreen(
     // Pour une vidéo, le panneau d'infos reste fermé par défaut : il masquerait les
     // contrôles du lecteur. Il s'ouvre avec le bouton « Infos ».
     var showInfo by remember(current.id) { mutableStateOf(!current.isVideo) }
+    // Plein ecran : un tap sur l'image masque la barre du haut et le panneau d'infos.
+    var immersive by remember(current.id) { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -108,7 +113,18 @@ fun DetailScreen(
                         repo.store.image(item.id, 2400)?.asImageBitmap()
                     }
                 }
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = null,
+                            indication = null
+                        ) {
+                            showInfo = false
+                            immersive = !immersive
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     val image = bmp
                     if (image == null) {
                         Text("Déchiffrement…", color = Color.White, fontSize = 13.sp)
@@ -124,7 +140,7 @@ fun DetailScreen(
             }
         }
 
-        Row(
+        if (!immersive) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0x99000000))
@@ -152,7 +168,7 @@ fun DetailScreen(
             }
         }
 
-        if (showInfo) {
+        if (showInfo && !immersive) {
             Surface(
                 color = Color(0xCC0A0E16),
                 modifier = Modifier
@@ -286,6 +302,9 @@ fun DetailScreen(
                     DetailAction(Icons.Filled.Folder, "Album") { onAddToAlbum(current.id) }
                     if (current.isVideo) {
                         DetailAction(Icons.Filled.Movie, "Éditer") { onEditVideo(current.id) }
+                    }
+                    DetailAction(Icons.Filled.PhotoCamera, "Dernière image") {
+                        onExtractFrame(current.id)
                     }
                     DetailAction(Icons.Filled.Download, "Exporter") { onExport(current.id) }
                     DetailAction(Icons.Filled.Delete, "Supprimer") { onDelete(current.id) }

@@ -148,6 +148,17 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
         }
     }
 
+    /** Remplace completement les tags des medias donnes. */
+    suspend fun setTags(ids: Set<String>, tags: List<String>) {
+        val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }
+        if (ids.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.id in ids) item.copy(tags = clean) else item
+            })
+        }
+    }
+
     suspend fun removeTags(ids: Set<String>, tags: List<String>) {
         val lower = tags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         if (ids.isEmpty() || lower.isEmpty()) return
@@ -306,6 +317,26 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
                 } else item
             })
         }
+    }
+
+    /** Extrait la derniere image d'une video et l'enregistre comme nouvelle photo. */
+    suspend fun extractLastFrame(mediaId: String): MediaItem? {
+        val item = state.value.items.firstOrNull { it.id == mediaId } ?: return null
+        if (!item.isVideo) return null
+        val duration = if (item.durationMs > 0L) item.durationMs else 3000L
+        val at = (duration - 150L).coerceAtLeast(0L)
+        val bmp = store.videoFrame(mediaId, at, precise = true) ?: return null
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        val newItem = store.importBitmap(
+            bmp = bmp,
+            name = "Image_" + stamp + ".jpg",
+            tags = item.tags,
+            albumIds = item.albumIds,
+            takenAt = item.takenAt
+        )
+        meta.update { data -> data.copy(items = data.items + newItem) }
+        return newItem
     }
 
     // ------------------------------------------------------------ visages

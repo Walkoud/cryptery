@@ -203,6 +203,19 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Extrait la derniere image d'une video et l'ajoute au coffre. */
+    fun extractLastFrame(id: String) {
+        val r = repo ?: return
+        viewModelScope.launch {
+            val item = r.extractLastFrame(id)
+            message = if (item != null) {
+                "Image extraite : " + item.name
+            } else {
+                "Extraction impossible pour cette vidéo"
+            }
+        }
+    }
+
     fun clearAll() {
         val r = repo ?: return
         viewModelScope.launch {

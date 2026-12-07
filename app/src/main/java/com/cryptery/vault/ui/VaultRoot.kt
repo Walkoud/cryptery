@@ -231,6 +231,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
             onAddToAlbum = { dialog = AppDialog.AlbumPick(setOf(it)) },
             onDelete = { dialog = AppDialog.DeleteItems(setOf(it)) },
             onExport = { vm.export(setOf(it)) },
+            onExtractFrame = { id -> vm.extractLastFrame(id) },
             onEditVideo = { id ->
                 val item = data.items.firstOrNull { it.id == id }
                 if (item != null) {
@@ -875,12 +876,18 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
 
     val merged = postMerge
     if (merged != null) {
+        val sourceTags = data.items
+            .filter { it.id in merged.sourceIds }
+            .flatMap { it.tags }
+            .distinct()
+            .sorted()
         PostMergeDialog(
             newName = merged.newName,
             clipCount = merged.sourceIds.size,
             albums = data.albums.sortedBy { it.name.lowercase() },
             suggestions = allTags,
-            onApply = { tags, albumId, newAlbumName, trashSources ->
+            initialTags = sourceTags.joinToString(", "),
+            onApply = { tags, albumId, newAlbumName, trashSources, stripSources ->
                 val newId = merged.newId
                 val sourceIds = merged.sourceIds
                 scope.launch {
@@ -893,6 +900,11 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                     if (trashSources && sourceIds.isNotEmpty()) {
                         val trash = repo.createAlbum("trash_edited")
                         if (trash != null) repo.addToAlbum(sourceIds, trash.id)
+                        if (stripSources) {
+                            repo.setTags(sourceIds, listOf("trash_edited"))
+                        } else {
+                            repo.addTags(sourceIds, listOf("trash_edited"))
+                        }
                         vm.toast("${sourceIds.size} clip(s) rangés dans « trash_edited »")
                     }
                 }

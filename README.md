@@ -261,6 +261,20 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
   case « Ranger les 2 clips utilisés dans l'album « trash_edited » » (cochée par défaut) ;
   appliqué → album **trash_edited** créé avec les clips d'origine (vérifié : 3 albums,
   trash_edited = 2 médias, 11 médias au total).
+* **Tags hérités** : le champ tags du dialogue est pré-rempli avec la réunion des tags des
+  clips fusionnés (« Tags repris des clips fusionnés (modifiables) »), librement modifiable
+  avant d'appliquer — vérifié : montage sorti avec « tagtest, vacancesvacances ».
+* **Clips nettoyés** : seconde case « Et leur retirer leurs autres tags » (cochée par
+  défaut) → les clips sources ne gardent que le tag `trash_edited` et ne polluent plus
+  recherches/filtres — vérifié : filtre tag « tagtest » → 2 / 14 (montage + photo), le clip
+  source n'apparaît plus.
+* **Dernière image d'une vidéo** : lecteur → Infos → « Dernière image » ; la dernière frame
+  (durée − 150 ms, décodage précis) est enregistrée comme nouvelle photo chiffrée, avec les
+  tags et albums de la vidéo — vérifié : 2 images créées, 480×270 (résolution de la vidéo),
+  contenu réel (moyenne RGB 124, 11 582 couleurs, pas une frame noire).
+* **Plein écran sur une image** : un tap sur la photo masque la barre du haut et le panneau
+  d'infos (il ne reste que l'image), un second tap les ramène — vérifié par la hiérarchie UI
+  (plus aucun bouton Retour/Tags/Infos en plein écran).
 * **Visages désactivables** : Réglages → off → l'onglet Visages disparaît (barre réduite à
   Albums + Galerie) ; réactivation → l'onglet revient.
 * **Défilement** : après lecture d'un média, le retour conserve la position de la grille.
