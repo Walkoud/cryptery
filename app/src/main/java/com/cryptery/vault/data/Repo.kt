@@ -41,6 +41,56 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
     private val _faceEnabled = MutableStateFlow(prefs.getBoolean("face_enabled", true))
     val faceEnabled: StateFlow<Boolean> = _faceEnabled.asStateFlow()
 
+    // ------------------------------------------------ masquage par defaut
+
+    private fun readList(name: String): List<String> =
+        prefs.getString(name, "")?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+
+    private fun writeList(name: String, values: List<String>) {
+        prefs.edit().putString(name, values.joinToString("\n")).apply()
+    }
+
+    /** Tags masques par defaut dans la galerie. */
+    private val _hiddenTags = MutableStateFlow(readList("hidden_tags"))
+    val hiddenTags: StateFlow<List<String>> = _hiddenTags.asStateFlow()
+
+    fun toggleHiddenTag(tag: String) {
+        val current = _hiddenTags.value.toMutableList()
+        if (!current.remove(tag)) current.add(tag)
+        _hiddenTags.value = current
+        writeList("hidden_tags", current)
+    }
+
+    fun clearHiddenTags() {
+        _hiddenTags.value = emptyList()
+        writeList("hidden_tags", emptyList())
+    }
+
+    /** Albums masques par defaut dans la galerie. */
+    private val _hiddenAlbumIds = MutableStateFlow(readList("hidden_albums"))
+    val hiddenAlbumIds: StateFlow<List<String>> = _hiddenAlbumIds.asStateFlow()
+
+    fun toggleHiddenAlbum(albumId: String) {
+        val current = _hiddenAlbumIds.value.toMutableList()
+        if (!current.remove(albumId)) current.add(albumId)
+        _hiddenAlbumIds.value = current
+        writeList("hidden_albums", current)
+    }
+
+    fun clearHiddenAlbums() {
+        _hiddenAlbumIds.value = emptyList()
+        writeList("hidden_albums", emptyList())
+    }
+
+    /** Delai de verrouillage automatique en secondes : -1 = jamais, 0 = immediat. */
+    private val _autoLockSeconds = MutableStateFlow(prefs.getLong("auto_lock_seconds", 0L))
+    val autoLockSeconds: StateFlow<Long> = _autoLockSeconds.asStateFlow()
+
+    fun setAutoLockSeconds(value: Long) {
+        _autoLockSeconds.value = value
+        prefs.edit().putLong("auto_lock_seconds", value).apply()
+    }
+
     /** Affichage : grouper la galerie par jour (date + espacement). */
     private val _groupByDay = MutableStateFlow(prefs.getBoolean("group_by_day", true))
     val groupByDay: StateFlow<Boolean> = _groupByDay.asStateFlow()
@@ -332,6 +382,18 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
             data.copy(items = data.items.map { item ->
                 if (item.id in ids && albumId in item.albumIds) {
                     item.copy(albumIds = item.albumIds - albumId)
+                } else item
+            })
+        }
+    }
+
+    /** Retire les medias de tous leurs albums (avant de les ranger ailleurs). */
+    suspend fun clearAlbums(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        meta.update { data ->
+            data.copy(items = data.items.map { item ->
+                if (item.id in ids && item.albumIds.isNotEmpty()) {
+                    item.copy(albumIds = emptyList())
                 } else item
             })
         }

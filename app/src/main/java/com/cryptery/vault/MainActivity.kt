@@ -119,17 +119,42 @@ class MainActivity : ComponentActivity() {
         if (uris.isNotEmpty()) vm.addSharedUris(uris, intent.type)
     }
 
+    /** Delai de verrouillage automatique : -1 = jamais, 0 = immediat, sinon ms. */
+    private fun autoLockMs(): Long {
+        val seconds = getSharedPreferences("cryptery_settings", MODE_PRIVATE)
+            .getLong("auto_lock_seconds", 0L)
+        return when {
+            seconds < 0L -> -1L
+            seconds == 0L -> 0L
+            else -> seconds * 1000L
+        }
+    }
+
+    private var backgroundAt = 0L
+
     override fun onStart() {
         super.onStart()
         // Au retour d'un sélecteur système, la levée du blocage est terminée :
         // on réarme le verrouillage automatique.
         LockGuard.end()
+        if (backgroundAt > 0L) {
+            val limit = autoLockMs()
+            val away = android.os.SystemClock.elapsedRealtime() - backgroundAt
+            if (limit >= 0L && away >= limit) vm.lock()
+            backgroundAt = 0L
+        }
     }
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !LockGuard.suppressed) {
+        if (isChangingConfigurations || LockGuard.suppressed) return
+        val limit = autoLockMs()
+        if (limit == 0L) {
             vm.lock()
+            backgroundAt = 0L
+        } else {
+            // On ne verrouille pas tout de suite : on retient l'heure de sortie.
+            backgroundAt = android.os.SystemClock.elapsedRealtime()
         }
     }
 }

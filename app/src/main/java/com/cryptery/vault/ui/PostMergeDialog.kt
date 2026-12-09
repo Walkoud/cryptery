@@ -56,7 +56,8 @@ fun PostMergeDialog(
         albumId: String?,
         newAlbumName: String?,
         trashSources: Boolean,
-        stripSourceTags: Boolean
+        stripSourceTags: Boolean,
+        stripSourceAlbums: Boolean
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -66,6 +67,7 @@ fun PostMergeDialog(
     var newAlbumName by remember { mutableStateOf("") }
     var trashSources by remember { mutableStateOf(clipCount > 0) }
     var stripSourceTags by remember { mutableStateOf(true) }
+    var stripSourceAlbums by remember { mutableStateOf(true) }
     var albumMenu by remember { mutableStateOf(false) }
 
     val selectedAlbumName = albums.firstOrNull { it.id == albumId }?.name
@@ -119,6 +121,26 @@ fun PostMergeDialog(
                                 Text(
                                     "Les clips ne garderont que le tag « trash_edited » : " +
                                         "ils ne pollueront plus vos recherches ni vos filtres.",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Checkbox(
+                                checked = stripSourceAlbums,
+                                onCheckedChange = { stripSourceAlbums = it }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Column {
+                                Text(
+                                    "Et les retirer de leurs albums",
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "Ils quitteront les albums où ils étaient rangés " +
+                                        "(y compris l'album du montage) : ils ne resteront " +
+                                        "que dans « trash_edited ».",
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -221,7 +243,8 @@ fun PostMergeDialog(
                     albumId,
                     newAlbumName.takeIf { showNewAlbum && it.isNotBlank() },
                     trashSources,
-                    trashSources && stripSourceTags
+                    trashSources && stripSourceTags,
+                    trashSources && stripSourceAlbums
                 )
             }) { Text("Appliquer") }
         },

@@ -169,6 +169,20 @@ Bouton **⚙ Paramètres** dans la barre du haut (aussi dans le menu ⋮ → Ré
 Les trois réglages sont persistés (`SharedPreferences` « cryptery_settings ») et appliqués
 immédiatement.
 
+## Verrouillage automatique
+
+Réglages → **Verrouillage automatique** : `Immédiat` (défaut, comportement historique),
+`30 s`, `1 min`, `5 min`, `Jamais`. Le délai s'applique au passage de l'app en
+arrière-plan : au retour, si le temps écoulé dépasse la limite, le coffre se reverrouille
+(passerelles système comme le sélecteur de fichiers restent exemptées).
+
+## Masquer des tags / albums par défaut
+
+Réglages → **Masquer par défaut dans la galerie** : on choisit des tags et/ou des albums ;
+les médias correspondants **disparaissent de la galerie par défaut**. Ils restent
+accessibles : une recherche texte, l'ouverture de l'album/tag concerné, le bouton
+« N masqué(s) » dans la galerie, ou « Tout réafficher » dans les réglages.
+
 ## Reconnaissance des visages (local)
 
 **Optionnelle.** Menu ⋮ → **Réglages** → interrupteur « Reconnaissance des visages »
@@ -278,7 +292,9 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Après fusion** : fenêtre « Montage enregistré » avec tags + album pour le montage et la
   case « Ranger les 2 clips utilisés dans l'album « trash_edited » » (cochée par défaut) ;
   appliqué → album **trash_edited** créé avec les clips d'origine (vérifié : 3 albums,
-  trash_edited = 2 médias, 11 médias au total).
+  trash_edited = 2 médias, 11 médias au total). Une troisième case cochée par défaut,
+  « Et les retirer de leurs albums », les sort de tous leurs autres albums (y compris celui
+  du montage) avant de les ranger dans `trash_edited`.
 * **Tags hérités** : le champ tags du dialogue est pré-rempli avec la réunion des tags des
   clips fusionnés (« Tags repris des clips fusionnés (modifiables) »), librement modifiable
   avant d'appliquer — vérifié : montage sorti avec « tagtest, vacancesvacances ».
@@ -293,6 +309,10 @@ app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, 
 * **Plein écran sur une image** : un tap sur la photo masque la barre du haut et le panneau
   d'infos (il ne reste que l'image), un second tap les ramène — vérifié par la hiérarchie UI
   (plus aucun bouton Retour/Tags/Infos en plein écran).
+* **Verrouillage automatique** : réglé sur 30 s → 4 s en arrière-plan laisse le coffre
+  ouvert (galerie 14/14 au retour), 36 s le reverrouille (écran « Coffre verrouillé »).
+* **Masquage par défaut** : tag `trash_edited` masqué → galerie **13 / 14 médias** avec une
+  puce « 1 masqué » ; un tap sur la puce → « Masqués affichés » et 14 / 14.
 * **Remonter en haut** : après deux glissements vers le bas → bouton « Remonter en haut »
   centré en bas (x 511-572 pour un écran de 1080) ; un tap → retour au premier média
   (« Hier ») et le bouton disparaît.

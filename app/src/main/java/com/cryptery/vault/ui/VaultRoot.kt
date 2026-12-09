@@ -52,6 +52,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -112,7 +116,7 @@ private data class PostMergeState(
     val sourceIds: Set<String>
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     val data by repo.state.collectAsStateWithLifecycle()
@@ -120,6 +124,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     val faceEnabled by repo.faceEnabled.collectAsStateWithLifecycle()
     val groupByDay by repo.groupByDay.collectAsStateWithLifecycle()
     val gridSize by repo.gridSize.collectAsStateWithLifecycle()
+    val autoLockSeconds by repo.autoLockSeconds.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var tab by rememberSaveable { mutableIntStateOf(1) }
@@ -136,7 +141,28 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     var postMerge by remember { mutableStateOf<PostMergeState?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
-    val visible = remember(data, filters) { Search.apply(data.items, filters, data) }
+    val hiddenTags by repo.hiddenTags.collectAsStateWithLifecycle()
+    val hiddenAlbumIds by repo.hiddenAlbumIds.collectAsStateWithLifecycle()
+    var showHidden by remember { mutableStateOf(false) }
+
+    val filtered = remember(data, filters) { Search.apply(data.items, filters, data) }
+    // Masquage par defaut : uniquement quand rien n'est explicitement demande
+    // (pas de recherche, pas d'album ni de tag choisi, et pas de "tout afficher").
+    val hideActive = !showHidden && filters.query.isBlank() &&
+        filters.albumId == null && filters.tags.isEmpty() &&
+        (hiddenTags.isNotEmpty() || hiddenAlbumIds.isNotEmpty())
+    val visible = remember(filtered, hideActive, hiddenTags, hiddenAlbumIds) {
+        if (!hideActive) {
+            filtered
+        } else {
+            val lowerTags = hiddenTags.map { it.lowercase() }.toSet()
+            filtered.filter { item ->
+                item.tags.none { it.lowercase() in lowerTags } &&
+                    item.albumIds.none { it in hiddenAlbumIds }
+            }
+        }
+    }
+    val hiddenCount = if (hideActive) filtered.size - visible.size else 0
     val allTags = remember(data) {
         data.items.flatMap { it.tags }
             .groupingBy { it }
@@ -472,6 +498,9 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             it == SortOrder.DATE_DESC || it == SortOrder.DATE_ASC
                         },
                         gridSize = gridSize,
+                        hiddenCount = hiddenCount,
+                        showHidden = showHidden,
+                        onToggleHidden = { showHidden = !showHidden },
                         gridState = galleryGridState,
                         onFiltersChange = { filters = it },
                         onToggleSelect = { id ->
@@ -767,7 +796,11 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
             onDismissRequest = { dialog = null },
             title = { Text("Réglages") },
             text = {
-                Column {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Switch(
                             checked = faceEnabled,
@@ -827,6 +860,92 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             )
                         }
                     }
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Text("Verrouillage automatique", fontSize = 14.sp)
+                    Text(
+                        when {
+                            autoLockSeconds < 0L ->
+                                "Jamais : le coffre reste ouvert jusqu'à « Verrouiller »."
+                            autoLockSeconds == 0L ->
+                                "Verrouillé dès que l'app passe en arrière-plan."
+                            else ->
+                                "Le coffre se reverrouille après " +
+                                    lockLabel(autoLockSeconds) + " en arrière-plan."
+                        },
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            "Immédiat" to 0L,
+                            "30 s" to 30L,
+                            "1 min" to 60L,
+                            "5 min" to 300L,
+                            "Jamais" to -1L
+                        ).forEach { (label, value) ->
+                            FilterChip(
+                                selected = autoLockSeconds == value,
+                                onClick = { repo.setAutoLockSeconds(value) },
+                                label = { Text(label, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Text("Masquer par défaut dans la galerie", fontSize = 14.sp)
+                    Text(
+                        "Les médias portant un tag ou un album sélectionné n'apparaissent plus " +
+                            "dans la galerie. Une recherche, l'ouverture d'un album ou d'un tag " +
+                            "les affiche quand même.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (allTags.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Tags", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            allTags.take(30).forEach { tag ->
+                                FilterChip(
+                                    selected = hiddenTags.any { it.equals(tag, true) },
+                                    onClick = { repo.toggleHiddenTag(tag) },
+                                    label = { Text(tag, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                    if (data.albums.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Albums", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            data.albums.sortedBy { it.name.lowercase() }.forEach { album ->
+                                FilterChip(
+                                    selected = album.id in hiddenAlbumIds,
+                                    onClick = { repo.toggleHiddenAlbum(album.id) },
+                                    label = { Text(album.name, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                    if (hiddenTags.isNotEmpty() || hiddenAlbumIds.isNotEmpty()) {
+                        TextButton(onClick = {
+                            repo.clearHiddenTags()
+                            repo.clearHiddenAlbums()
+                        }) { Text("Tout réafficher", fontSize = 11.sp) }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider()
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "L'analyse se fait entièrement sur l'appareil (modèle FaceNet embarqué, " +
@@ -939,7 +1058,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
             albums = data.albums.sortedBy { it.name.lowercase() },
             suggestions = allTags,
             initialTags = sourceTags.joinToString(", "),
-            onApply = { tags, albumId, newAlbumName, trashSources, stripSources ->
+            onApply = { tags, albumId, newAlbumName, trashSources, stripSources, stripAlbums ->
                 val newId = merged.newId
                 val sourceIds = merged.sourceIds
                 scope.launch {
@@ -950,6 +1069,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                     }
                     if (tags.isNotEmpty()) repo.addTags(setOf(newId), tags)
                     if (trashSources && sourceIds.isNotEmpty()) {
+                        if (stripAlbums) repo.clearAlbums(sourceIds)
                         val trash = repo.createAlbum("trash_edited")
                         if (trash != null) repo.addToAlbum(sourceIds, trash.id)
                         if (stripSources) {
@@ -957,7 +1077,13 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         } else {
                             repo.addTags(sourceIds, listOf("trash_edited"))
                         }
-                        vm.toast("${sourceIds.size} clip(s) rangés dans « trash_edited »")
+                        vm.toast(
+                            if (stripAlbums) {
+                                "${sourceIds.size} clip(s) déplacés dans « trash_edited »"
+                            } else {
+                                "${sourceIds.size} clip(s) rangés dans « trash_edited »"
+                            }
+                        )
                     }
                 }
                 detailId = newId
@@ -969,6 +1095,11 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
             }
         )
     }
+}
+
+private fun lockLabel(seconds: Long): String = when {
+    seconds >= 60L && seconds % 60L == 0L -> "${seconds / 60} min"
+    else -> "$seconds s"
 }
 
 @Composable

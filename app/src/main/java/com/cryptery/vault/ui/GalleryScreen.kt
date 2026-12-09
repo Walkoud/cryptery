@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -93,6 +95,9 @@ fun GalleryScreen(
     selection: Set<String>,
     groupByDay: Boolean = true,
     gridSize: Int = 1,
+    hiddenCount: Int = 0,
+    showHidden: Boolean = false,
+    onToggleHidden: () -> Unit = {},
     gridState: LazyGridState = rememberLazyGridState(),
     onFiltersChange: (Filters) -> Unit,
     onToggleSelect: (String) -> Unit,
@@ -250,6 +255,24 @@ fun GalleryScreen(
                             modifier = Modifier
                                 .size(14.dp)
                                 .clickableNoRipple { onFiltersChange(filters.copy(albumId = null)) }
+                        )
+                    }
+                )
+            }
+            if (hiddenCount > 0 || showHidden) {
+                AssistChip(
+                    onClick = onToggleHidden,
+                    label = {
+                        Text(
+                            if (showHidden) "Masqués affichés" else "$hiddenCount masqué${if (hiddenCount > 1) "s" else ""}",
+                            fontSize = 12.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (showHidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 )
