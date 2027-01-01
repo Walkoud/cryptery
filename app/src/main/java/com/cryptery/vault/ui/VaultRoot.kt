@@ -170,11 +170,15 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     }
     val hiddenCount = if (hideActive) filtered.size - visible.size else 0
     val videos = remember(data, videoFilters, hiddenTags, hiddenAlbumIds) {
-        val lowerHiddenTags = hiddenTags.map { it.lowercase() }.toSet()
+        // Les tags/albums masqués (et le dossier trash_edited) n'apparaissent jamais dans le flux.
+        val excludedNames = setOf("trash_edited")
+        val lowerHiddenTags = hiddenTags.map { it.lowercase() }.toSet() + excludedNames
+        val excludedAlbumIds = hiddenAlbumIds +
+            data.albums.filter { it.name.lowercase() in excludedNames }.map { it.id }
         Search.apply(data.items, videoFilters, data).filter { item ->
             item.isVideo &&
                 item.tags.none { it.lowercase() in lowerHiddenTags } &&
-                item.albumIds.none { it in hiddenAlbumIds }
+                item.albumIds.none { it in excludedAlbumIds }
         }
     }
     val allTags = remember(data) {
