@@ -1,231 +1,255 @@
 # Cryptery
 
-Galerie **chiffrée, 100 % hors ligne** pour Android (Kotlin + Jetpack Compose).
+**Encrypted, 100% offline** gallery for Android (Kotlin + Jetpack Compose).
 
-Toutes les photos et vidéos sont chiffrées sur l'appareil, dans le stockage privé de
-l'application. On y accède uniquement après saisie d'un **code PIN**. Aucune connexion
-réseau n'est possible : le manifeste ne demande **même pas la permission INTERNET**.
+All photos and videos are encrypted on-device, in the app's private storage. They can only
+be accessed after entering a **PIN code**. No network connection is possible: the manifest
+doesn't even request the **INTERNET permission**.
 
 ---
 
-## Fonctionnalités
+## Features
 
-| Fonction | Détail |
+| Feature | Details |
 |---|---|
-| Coffre chiffré | AES-256-GCM, conteneur par blocs de 64 Ko, lecture/seek aléatoire |
-| Code d'accès | PIN 4–8 chiffres, PBKDF2-HMAC-SHA256 (150 000 itérations) → clé de données aléatoire |
-| Import | Sélecteur de photos système (aucune permission), SAF, ou **« Partager vers Cryptery »** depuis n'importe quelle galerie |
-| Montage vidéo | Fusion de plusieurs vidéos, rognage, découpe (split), réordonnancement — rendu local via Media3 Transformer |
-| Tags | Ajout / retrait en masse sur la sélection |
-| Description | Par média, ou appliquée à toute la sélection (remplacer ou ajouter) |
-| Albums | Création, renommage, suppression ; plusieurs albums par média. Onglet **Tags** : chaque tag devient un album automatique |
-| Dates | Date d'origine conservée (EXIF, MediaStore, métadonnées vidéo) et utilisée pour le tri et l'affichage |
-| Recherche | Nom, tags, **nom d'album**, description, **nom de personne** — insensible aux accents |
-| Filtres avancés | Type (images seules / vidéos seules), tags inclus, **tags exclus**, **personnes exclues**, **durée des vidéos** (plus/moins de X s), tri |
-| Sélection multiple | Appui long, puis glisser le doigt sur les voisins ; « Tout sélectionner » sur le résultat filtré |
-| Visages | Détection ML Kit + empreinte FaceNet (TFLite), regroupement local par similarité — **désactivable** dans Réglages |
-| Personnes | Sélection multiple (appui long) → fusionner des groupes, taguer, ranger en album, supprimer |
-| Auto-rangement | « 1 album par personne » / « Taguer avec son nom » |
-| Lecture vidéo | ExoPlayer branché sur un `DataSource` qui déchiffre à la volée (aucun fichier en clair) ; panneau d'infos masqué pour ne pas gêner les contrôles |
-| Export | Vers `Download/Cryptery` (Android 10+) |
-| Vie privée | `FLAG_SECURE` (captures d'écran bloquées), verrouillage automatique en arrière-plan |
-| Bouton retour | Ne quitte jamais l'application : il remonte l'historique interne (vidéo → galerie → filtres → accueil) |
+| Encrypted vault | AES-256-GCM, 64 KB chunk container, random read/seek |
+| Access code | 4–8 digit PIN, PBKDF2-HMAC-SHA256 (150,000 iterations) → random data key |
+| Import | System photo picker (no permission), SAF, or **"Share to Cryptery"** from any gallery |
+| Video editing | Merge multiple videos, trim, split, reorder — local render via Media3 Transformer |
+| Tags | Bulk add / remove on the selection |
+| Description | Per media, or applied to the whole selection (replace or append) |
+| Albums | Create, rename, delete; multiple albums per media. **Tags** tab: every tag becomes an automatic album |
+| Dates | Original date preserved (EXIF, MediaStore, video metadata) and used for sorting and display |
+| Search | Name, tags, **album name**, description, **person name** — accent-insensitive |
+| Advanced filters | Type (images only / videos only), included tags, **excluded tags**, **excluded people**, **video duration** (more/less than X s), sort |
+| Video feed | Full-screen vertical scroll of your videos (one per screen, auto-play, tap to pause), with filters: search, tags, album (searchable), min/max duration, sort |
+| Multiple selection | Long press, then drag your finger over neighbours; "Select all" on the filtered result |
+| Faces | ML Kit detection + FaceNet embedding (TFLite), local similarity clustering — **can be disabled** in Settings |
+| People | Multiple selection (long press) → merge groups, tag, move to album, delete |
+| Auto-organise | "1 album per person" / "Tag with their name" |
+| Video playback | ExoPlayer connected to a `DataSource` that decrypts on the fly (no plaintext file); info panel hidden so it doesn't get in the way of the controls |
+| Export | To `Download/Cryptery` (Android 10+) |
+| Backup | **Back up everything** into a single `.cryptery` file encrypted with a password (all media + album names, tags, descriptions, people, faces), and **restore** it from that file |
+| Privacy | `FLAG_SECURE` (screenshots blocked), automatic lock in the background |
+| Back button | Never quits the app: it walks back through the internal history (video → gallery → filters → home) |
 
-## Sécurité, en deux mots
+## Security in a nutshell
 
 ```
-PIN ──PBKDF2(salt, 150k)──> KEK ──AES-GCM──> DEK (256 bits, aléatoire)
+PIN ──PBKDF2(salt, 150k)──> KEK ──AES-GCM──> DEK (256 bits, random)
                                               │
                         ┌─────────────────────┴──────────────────────┐
-                    médias (blocs 64 Ko)              métadonnées (JSON chiffré)
+                    media (64 KB chunks)              metadata (encrypted JSON)
 ```
 
-* Le PIN n'est **jamais** stocké : seule une clé enveloppée sert de vérificateur
-  (un mauvais PIN échoue sur l'authentification GCM).
-* Changer le PIN ne ré-chiffre que 32 octets (la DEK est ré-emballée) → instantané.
-* Les vignettes et les recadrages de visages sont eux aussi chiffrés.
-* Les métadonnées (tags, albums, descriptions, empreintes faciales) sont dans un blob
-  JSON chiffré, écrit de façon atomique.
-* Une clé perdue = données définitivement illisibles. C'est le prix du chiffrement local.
+* The PIN is **never** stored: only a wrapped key acts as a verifier
+  (a wrong PIN fails GCM authentication).
+* Changing the PIN only re-encrypts 32 bytes (the DEK is re-wrapped) → instant.
+* Thumbnails and face crops are encrypted too.
+* Metadata (tags, albums, descriptions, face embeddings) lives in an encrypted JSON blob,
+  written atomically.
+* A lost key = permanently unreadable data. That's the price of local encryption.
 
-## Que se passe-t-il quand on ajoute un média ?
+## What happens when a media is added?
 
-**C'est une copie, pas un déplacement.** Le fichier d'origine reste dans la galerie du
-téléphone ; Cryptery en chiffre une copie dans son stockage privé (AES-256-GCM).
-Conséquences :
+**It's a copy, not a move.** The original file stays in the phone's gallery; Cryptery
+encrypts a copy into its private storage (AES-256-GCM). Consequences:
 
-* le média est **en double** sur le téléphone (galerie + coffre) tant que vous ne
-  supprimez pas l'original ;
-* supprimer un média dans Cryptery ne touche jamais la galerie d'origine, et inversement ;
-* l'import ne demande **aucune permission** : l'accès aux fichiers choisis (partage,
-  sélecteur système) est accordé par le système, média par média.
+* the media is **duplicated** on the phone (gallery + vault) until you delete the original;
+* deleting a media in Cryptery never touches the original gallery, and vice versa;
+* importing requests **no permission**: access to the chosen files (share, system picker)
+  is granted by the system, media by media.
 
-Le seul cas où Cryptery supprime l'original, c'est si vous cochez explicitement
-**« Supprimer les originaux de ma galerie »** dans l'assistant d'après-import. La
-suppression passe alors par `MediaStore.createDeleteRequest` : **Android affiche sa propre
-fenêtre de confirmation** (« Autoriser Cryptery à supprimer 3 photos ? »), et rien n'est
-supprimé sans votre accord. Ce n'est proposé que pour les médias que le système accepte de
-supprimer (URI MediaStore brutes) et à partir d'Android 11.
+The only case where Cryptery deletes the original is when you explicitly tick
+**"Delete the originals from my gallery"** in the post-import assistant. Deletion then goes
+through `MediaStore.createDeleteRequest`: **Android shows its own confirmation dialog**
+("Allow Cryptery to delete 3 photos?"), and nothing is deleted without your consent. It is
+only offered for media the system agrees to delete (raw MediaStore URIs) and from Android 11.
 
-## Assistant juste après l'import
+## Assistant right after import
 
-Dès qu'un import se termine (partage, sélecteur photos ou fichiers), une fenêtre propose :
+As soon as an import finishes (share, photo picker or files), a window offers:
 
-* un champ **Tags** (avec les tags existants en un clic) ;
-* **Ajouter à un album** (album existant ou nouveau, créé à la volée) ;
-* la case **Supprimer les originaux de ma galerie** quand c'est possible ;
-* deux boutons : **Appliquer** ou **Plus tard** (les médias sont déjà dans le coffre,
-  on pourra les ranger depuis la sélection multiple).
+* a **Tags** field (existing tags in one tap);
+* **Add to an album** (existing album or a new one created on the fly), with a
+  **search field** and a scrollable list sorted from newest to oldest album;
+* the **Delete the originals from my gallery** checkbox when possible;
+* two buttons: **Apply** or **Later** (media are already in the vault, they can be
+  organised later from multiple selection).
 
-## Partager vers Cryptery
+## Share to Cryptery
 
-Une image ou une vidéo partagée depuis la galerie du téléphone (ou toute autre application)
-arrive en `ACTION_SEND` / `ACTION_SEND_MULTIPLE`. Comportement :
+An image or video shared from the phone's gallery (or any other app) arrives as
+`ACTION_SEND` / `ACTION_SEND_MULTIPLE`. Behaviour:
 
-* coffre **verrouillé** → l'écran de code indique « N média(s) reçu(s) par partage », et
-  l'import se lance automatiquement juste après le déverrouillage ;
-* coffre **ouvert** → import immédiat, avec la barre de progression habituelle.
+* vault **locked** → the code screen shows "N media received by share", and import starts
+  automatically right after unlocking;
+* vault **open** → immediate import, with the usual progress bar.
 
-## Filtres avancés
+## Advanced filters
 
-Le bouton **Filtres** (à côté des puces rapides) ouvre un panneau avec :
+The **Filters** button (next to the quick chips) opens a panel with:
 
-* **Type de média** : Tout / Images / Vidéos (recherche limitée à un seul type) ;
-* **Tags inclus** : le média doit avoir tous ces tags ;
-* **Sans ces tags (exclus)** : un média portant l'un de ces tags est écarté — c'est la
-  négation, combinable avec la recherche texte ;
-* **Sans ces personnes (exclues)** : retire les médias où figure un visage sélectionné ;
-* **Durée des vidéos** : curseur début/fin (0 à 10 min) et raccourcis « plus de / moins
-  de 5 s, 15 s, 30 s, 1 min, 3 min ». Dès qu'une borne est posée, seules les vidéos
-  correspondantes restent (les photos sont écartées) ;
-* **Tri** : récents, anciens, nom, taille.
+* **Media type**: All / Images / Videos (search limited to a single type);
+* **Included tags**: the media must have all of these tags;
+* **Without these tags (excluded)**: a media carrying one of them is discarded — this is
+  negation, combinable with text search;
+* **Without these people (excluded)**: removes media where a selected face appears;
+* **Video duration**: start/end slider (0 to 10 min) and shortcuts "more than / less than
+  5 s, 15 s, 30 s, 1 min, 3 min". As soon as a bound is set, only matching videos remain
+  (photos are discarded);
+* **Sort**: newest, oldest, name, size.
 
-Les exclusions actives apparaissent sous forme de puces « ≠ … » retirables d'un tap, et le
-bouton affiche le nombre de filtres actifs. « Tout effacer » remet tout à zéro.
+Active exclusions appear as removable "≠ …" chips (one tap to remove), and the button shows
+the number of active filters. "Clear all" resets everything.
 
-## Sélections
+## Video feed (Videos tab)
 
-**Galerie — sélection au glissement :** appui long sur un média puis, sans relâcher, glissez
-le doigt sur les médias voisins : ils sont ajoutés à la sélection (et retirés si vous avez
-démarré sur un média déjà sélectionné). Un simple appui ouvre le média ; dès qu'une
-sélection existe, un appui coche/décoche.
+The **Videos** tab at the bottom opens a full-screen vertical feed:
 
-**Visages — sélection multiple :** appui long sur une personne, puis appui sur les autres
-(ou « tout sélectionner »). La barre du bas propose :
+* scroll up/down to move from one video to the next; the visible video plays automatically
+  in a loop;
+* tap the video to pause / resume;
+* bottom overlay: name, duration, date, album and tags of the media, plus a button to open
+  the full detail sheet;
+* top overlay: **Filters** (search, tags, album with search field, minimum duration,
+  maximum duration, sort) and removable chips for every active filter.
 
-* **Fusionner** : regroupe plusieurs groupes de visages en un seul (le plus gros garde son
-  nom) — utile quand la même personne a été scindée en deux groupes ;
-* **Taguer** : applique le nom de chaque personne sélectionnée comme tag sur ses médias ;
-* **Album** : range tous les médias des personnes sélectionnées dans un album existant ou
-  un nouvel album ;
-* **Supprimer** : supprime les groupes (les médias restent dans le coffre).
+## Selections
 
-## Albums et albums de tags
+**Gallery — drag selection:** long press a media then, without lifting, drag your finger
+over neighbouring media: they are added to the selection (and removed if you started on an
+already selected media). A simple tap opens the media; as soon as a selection exists, a tap
+checks/unchecks.
 
-L'onglet Albums a deux volets (onglets en haut) :
+**Faces — multiple selection:** long press a person, then tap the others (or "select all").
+The bottom bar offers:
 
-* **Albums** : les collections manuelles. Le bouton « ＋ Nouvel album » est en haut de la
-  liste, toujours visible même avec des dizaines d'albums (et en pied fixe dans le
-  sélecteur d'album des dialogues, y compris dans l'assistant d'après-import) ;
-* **Tags** : **chaque tag est un album automatique** (vignette de couverture, nombre de
-  médias, tri par nombre). Un tap ouvre la galerie filtrée sur ce tag ; le menu ⋮ permet
-  de renommer le tag partout dans le coffre ou de le retirer de tous les médias.
+* **Merge**: groups several face clusters into one (the largest keeps its name) — handy when
+  the same person was split into two clusters;
+* **Tag**: applies each selected person's name as a tag on their media;
+* **Album**: files all media of the selected people into an existing album or a new one;
+* **Delete**: deletes the clusters (the media stay in the vault).
 
-## Éditeur vidéo
+## Albums and tag albums
 
-Bouton **Éditer** de la barre de sélection (dès qu'au moins une vidéo est sélectionnée) ou
-**Éditer** dans la fiche d'une vidéo.
+The Albums tab has two panes (tabs at the top):
 
-* Les clips sont placés **du plus ancien au plus récent** (ordre d'import) et restent
-  réordonnables avec ↑ ↓.
-* **Aperçu en direct** : chaque extrait affiche l'image de la vidéo à l'instant où se trouve
-  le curseur manipulé (début ou fin), décodée à la volée depuis le coffre (débounce 70 ms).
-  **Un tap sur cette vignette lit la vidéo** (depuis le début de l'extrait) dans une fenêtre
-  de lecture.
-* **Rognage** : deux curseurs par extrait. **Découpe** (✂) : la fenêtre de coupe montre
-  l'image exacte du point de coupe ; on valide, puis on retire une moitié ou on réordonne.
-* **Fusion** : rendu local (Media3 Transformer) avec ré-encodage H.264/AAC, puis le
-  résultat est **chiffré et ajouté au coffre** sous le nom `Montage_AAAAMMJJ_HHMMSS.mp4`.
-  L'original n'est pas modifié.
-* Pendant le rendu, un fichier temporaire en clair existe dans le cache **privé** de
-  l'application, puis il est supprimé. Les sources, elles, ne sont jamais déchiffrées sur
-  disque : le Transformer lit le coffre via le même `DataSource` que le lecteur.
+* **Albums**: manual collections. The "＋ New album" button is at the top of the list,
+  always visible even with dozens of albums (and pinned at the bottom in the album picker
+  of dialogs, including the post-import assistant, which also has a search field);
+* **Tags**: **every tag is an automatic album** (cover thumbnail, media count, sorted by
+  count). A tap opens the gallery filtered on that tag; the ⋮ menu lets you rename the tag
+  everywhere in the vault or remove it from all media.
 
-## Paramètres d'affichage
+## Video editor
 
-Bouton **⚙ Paramètres** dans la barre du haut (aussi dans le menu ⋮ → Réglages) :
+**Edit** button in the selection bar (as soon as at least one video is selected) or
+**Edit** in a video's detail sheet.
 
-* **Grouper les médias par jour** (activé par défaut) : la galerie insère un **en-tête de
-  date** (« Aujourd'hui », « Hier », puis « Dimanche 6 décembre 2026 ») suivi du nombre de
-  médias, et **espace les groupes** de 16 dp. Le groupement suit la date réelle des médias
-  (`takenAt`) et ne s'applique que si le tri est par date.
-* **Taille des vignettes** : Compact (grille plus dense), Normal (défaut), Grand
-  (vignettes ~150 dp).
-* **Bouton « remonter en haut »** : dès que la galerie est descendue, un bouton rond avec une
-  flèche apparaît au centre en bas ; un tap ramène en haut de la liste (animation).
-  Il disparaît tout seul une fois en haut.
-* **Reconnaissance des visages** : activable/désactivable (voir plus bas).
+* Clips are placed **from oldest to newest** (import order) and remain reorderable with ↑ ↓.
+* **Live preview**: each clip shows the video frame at the instant of the slider being
+  moved (start or end), decoded on the fly from the vault (70 ms debounce).
+  **A tap on this thumbnail plays the video** (from the start of the clip) in a player window.
+* **Trimming**: two sliders per clip. **Split** (✂): the split window shows the exact frame
+  at the cut point; confirm, then remove one half or reorder.
+* **Merge**: local render (Media3 Transformer) with H.264/AAC re-encoding, then the result
+  is **encrypted and added to the vault** under the name `Montage_YYYYMMDD_HHMMSS.mp4`.
+  The original is untouched.
+* During rendering, a temporary plaintext file exists in the app's **private** cache, then
+  is deleted. Sources are never decrypted to disk: the Transformer reads the vault through
+  the same `DataSource` as the player.
 
-Les trois réglages sont persistés (`SharedPreferences` « cryptery_settings ») et appliqués
-immédiatement.
+## Display settings
 
-## Verrouillage automatique
+**⚙ Settings** button in the top bar (also in the ⋮ menu → Settings):
 
-Réglages → **Verrouillage automatique** : `Immédiat` (défaut, comportement historique),
-`30 s`, `1 min`, `5 min`, `Jamais`. Le délai s'applique au passage de l'app en
-arrière-plan : au retour, si le temps écoulé dépasse la limite, le coffre se reverrouille
-(passerelles système comme le sélecteur de fichiers restent exemptées).
+* **Group media by day** (enabled by default): the gallery inserts a **date header**
+  ("Today", "Yesterday", then "Sunday 6 December 2026") followed by the media count, and
+  **spaces groups** by 16 dp. Grouping follows the media's actual date (`takenAt`) and only
+  applies when sorting by date.
+* **Thumbnail size**: Compact (denser grid), Normal (default), Large (~150 dp thumbnails).
+* **"Back to top" button**: as soon as the gallery is scrolled down, a round button with an
+  arrow appears at the bottom centre; a tap scrolls back to the top of the list (animated).
+  It disappears by itself once at the top.
+* **Face recognition**: enable/disable (see below).
 
-## Masquer des tags / albums par défaut
+All three settings are persisted (`SharedPreferences` "cryptery_settings") and applied
+immediately.
 
-Réglages → **Masquer par défaut dans la galerie** : on choisit des tags et/ou des albums ;
-les médias correspondants **disparaissent de la galerie par défaut**. Ils restent
-accessibles : une recherche texte, l'ouverture de l'album/tag concerné, le bouton
-« N masqué(s) » dans la galerie, ou « Tout réafficher » dans les réglages.
+## Automatic lock
 
-## Reconnaissance des visages (local)
+Settings → **Automatic lock**: `Immediate` (default, historical behaviour), `30 s`,
+`1 min`, `5 min`, `Never`. The delay applies when the app goes to the background: on return,
+if the elapsed time exceeds the limit, the vault locks again (system pickers such as the
+file picker are exempted).
 
-**Optionnelle.** Menu ⋮ → **Réglages** → interrupteur « Reconnaissance des visages »
-(également présent dans l'écran Visages). Désactivée : plus aucune analyse à l'import,
-l'onglet **Visages** disparaît de la barre du bas, le modèle 23 Mo n'est pas chargé
-(imports plus rapides, moins de mémoire). Les groupes déjà créés sont conservés et
-reviennent si vous réactivez.
+## Hide tags / albums by default
 
-* **Détection** : ML Kit Face Detection, modèle **embarqué** dans l'APK (pas de Play Services,
-  pas de téléchargement).
-* **Empreinte** : `facenet.tflite` (~23 Mo) embarqué dans `app/src/main/assets/`.
-  La taille d'entrée, le type de tenseur et la dimension de sortie sont lus au chargement :
-  le modèle peut être remplacé par un autre `.tflite` sans changer le code.
-* **Regroupement** : similarité cosinus avec les centroïdes existants, seuil réglable
-  (0,40 – 0,85, défaut 0,62) et bouton « Regrouper à nouveau ». On peut renommer une
-  personne, fusionner deux groupes, taguer ou ranger automatiquement en album.
+Settings → **Hide by default in the gallery**: you pick tags and/or albums; matching media
+**disappear from the gallery by default**. They remain accessible via text search, opening
+the album/tag in question, the "N hidden" button in the gallery, or "Show all" in settings.
 
-## Compiler
+## Face recognition (local)
 
-Pré-requis : JDK 17, Android SDK (plateforme 35 + build-tools 35).
+**Optional.** Menu ⋮ → **Settings** → "Face recognition" switch (also present on the Faces
+screen). Disabled: no analysis on import anymore, the **Faces** tab disappears from the
+bottom bar, the 23 MB model is not loaded (faster imports, less memory). Already-created
+clusters are kept and come back if you re-enable it.
+
+* **Detection**: ML Kit Face Detection, model **bundled** in the APK (no Play Services,
+  no download).
+* **Embedding**: `facenet.tflite` (~23 MB) bundled in `app/src/main/assets/`. The input
+  size, tensor type and output dimension are read at load time: the model can be replaced
+  by another `.tflite` without changing the code.
+* **Clustering**: cosine similarity with existing centroids, adjustable threshold
+  (0.40 – 0.85, default 0.62) and a "Re-cluster" button. A person can be renamed, two
+  clusters merged, tagged, or automatically moved to an album.
+
+## Encrypted backup and restore
+
+Menu ⋮ → **Back up everything (encrypted)**:
+
+* asks for a backup password (4 characters minimum, with confirmation);
+* creates a **single file** `cryptery-backup-YYYYMMDD-HHMMSS.cryptery` in
+  `Downloads/Cryptery`;
+* contains every media file plus all metadata: albums, tags, descriptions, people, faces;
+* encrypted with AES-256-GCM in 64 KB chunks, key derived from the password via
+  PBKDF2-HMAC-SHA256 (150,000 iterations), random salt in the header.
+
+Menu ⋮ → **Restore a backup**:
+
+* pick the `.cryptery` file, then enter its password;
+* decrypted on the fly (large files OK), authenticated (GCM) before anything is touched;
+* replaces the whole vault (media + metadata) only if the password and file are valid;
+* the wrong password or an invalid file leaves the current vault untouched.
+
+## Build
+
+Prerequisites: JDK 17, Android SDK (platform 35 + build-tools 35).
 
 ```bat
 REM local.properties  ->  sdk.dir=C:/Android/sdk
 cd Cryptery
 gradlew.bat assembleDebug
-REM APK : app\build\outputs\apk\debug\app-debug.apk
+REM APK: app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Un APK déjà compilé et signé (clé de debug) est fourni à la racine :
+A pre-built, signed APK (debug key) is provided at the repository root:
 **`Cryptery-debug.apk`** (Android 8.0+ / minSdk 26).
 
 ```bat
 adb install -r Cryptery-debug.apk
 ```
 
-Tests unitaires (format chiffré, recherche) :
+Unit tests (encrypted format, backup round-trip, search):
 
 ```bat
 gradlew.bat testDebugUnitTest
 ```
 
-Pour une version signée « release », créez un keystore et complétez `signingConfigs`
-dans `app/build.gradle.kts`, puis `gradlew.bat assembleRelease`.
+For a signed "release" build, create a keystore and fill in `signingConfigs` in
+`app/build.gradle.kts`, then run `gradlew.bat assembleRelease`.
 
 ## Structure
 
@@ -233,113 +257,115 @@ dans `app/build.gradle.kts`, puis `gradlew.bat assembleRelease`.
 app/src/main/java/com/cryptery/vault/
 ├── crypto/
 │   ├── Crypto.kt        PBKDF2 + AES-GCM
-│   ├── VaultFormat.kt   conteneur chiffré à blocs, VaultReader (accès aléatoire)
+│   ├── VaultFormat.kt   chunked encrypted container, VaultReader (random access)
+│   ├── Backup.kt        single-file password-encrypted backup (writer + streaming reader)
 │   └── Keyring.kt       PIN → KEK → DEK (SharedPreferences)
 ├── data/
-│   ├── Model.kt         entités, embeddings, moteur de recherche
-│   ├── MetaStore.kt     métadonnées chiffrées (StateFlow + écriture atomique)
-│   ├── VaultStore.kt    import, vignettes, miniatures de visages, MediaDataSource
-│   └── Repo.kt          import, tags, albums, visages, export
+│   ├── Model.kt         entities, embeddings, search engine
+│   ├── MetaStore.kt     encrypted metadata (StateFlow + atomic write)
+│   ├── VaultStore.kt    import, thumbnails, face crops, restore staging, MediaDataSource
+│   └── Repo.kt          import, tags, albums, faces, export, backup/restore
 ├── faces/FaceEngine.kt  ML Kit + FaceNet TFLite
 ├── media/
-│   ├── VaultDataSource.kt   DataSource ExoPlayer déchiffrant
-│   ├── VideoPlayer.kt       lecteur vidéo
-│   └── VideoComposer.kt     montage (Transformer) : concat, trim, rendu
-├── ui/                  Compose : LockScreen, Gallery, Detail, Albums, Faces,
+│   ├── VaultDataSource.kt   decrypting ExoPlayer DataSource
+│   ├── VideoPlayer.kt       video player
+│   └── VideoComposer.kt     editing (Transformer): concat, trim, render
+├── ui/                  Compose: LockScreen, Gallery, VideoFeed, Detail, Albums, Faces,
 │                        VideoEditor, dialogs
-├── VaultViewModel.kt    état, déverrouillage, imports, travaux longs
-└── MainActivity.kt      FLAG_SECURE + verrouillage automatique
-app/src/test/java/...    tests JVM (round-trip chiffrement, lecture aléatoire, recherche)
+├── VaultViewModel.kt    state, unlock, imports, long-running jobs
+└── MainActivity.kt      FLAG_SECURE + automatic lock
+app/src/test/java/...    JVM tests (encryption round-trip, random access, backup, search)
 ```
 
-## Ce qui a été vérifié
+## What has been verified
 
-* `gradlew assembleDebug` et les 8 tests unitaires passent.
-* Sur un émulateur Android 14 : création du PIN, verrouillage/déverrouillage, import de
-  5 photos + 1 vidéo via le sélecteur système, vignettes, détail, tags en masse,
-  recherche, détection de visages (1 personne regroupée sur 2 portraits), renommage,
-  création automatique d'album, lecture vidéo depuis le conteneur chiffré.
-* **Partage** depuis l'app Fichiers vers Cryptery : écran de code avec « 1 média reçu par
-  partage », puis import automatique après déverrouillage.
-* **Montage** : 2 vidéos sélectionnées → éditeur ordonné (ancien → récent), découpe du
-  premier clip en deux, fusion des 3 extraits → nouveau média chiffré de 0:07, lu
-  immédiatement dans le lecteur (H.264 décodé depuis le conteneur).
-* **Lecteur vidéo** : ouverture sans panneau d'infos en bas (les contrôles du lecteur restent
-  accessibles) ; le panneau s'ouvre avec « Infos ». Sur une image, il reste affiché.
-* **Bouton retour** : détail → galerie, puis reste dans l'application (activité toujours
-  au premier plan) ; retour depuis l'éditeur → écran précédent.
-* **Assistant d'après-import** : après un import, la fenêtre s'ouvre ; un clic sur un tag
-  suggéré + « Nouvel album… » + nom + « Appliquer » crée l'album et applique le tag
-  (vérifié : 2 albums, recherche retrouvant le média par son tag).
-* **Sélection au glissement** : appui long sur le 1er média puis glissement vers la
-  droite → 3 sélectionnés ; depuis une sélection complète (9), le même geste en retire 3
-  (6 restants).
-* **Filtres avancés** : exclusion du tag « vacances… » → 3 / 9 médias, puce « ≠ vacances… »
-  affichée et badge « Filtres (1) ».
-* **Filtre de durée** : « plus de 5 s » → 2 / 11 médias (les deux montages de 0:07 et 0:10),
-  puce « Vidéo >= 5s » ; test unitaire couvrant plus de / moins de / intervalle.
-* **Aperçu de coupe** : éditeur ouvert sur une vidéo → vignette d'aperçu à l'instant du
-  curseur, puis « Couper » → « Image à 0:01 » dans la fenêtre de découpe.
-* **Albums** : bouton « Nouvel album » toujours visible en haut de la liste ; dans
-  l'assistant d'après-import, « ＋ Nouvel album… » est le **premier** élément du menu.
-  Onglet **Tags** : le tag « vacances… » apparaît comme album automatique (6 médias) et
-  l'ouvrir filtre la galerie (6 / 10).
-* **Dates d'origine** : une photo dont l'EXIF indique 2019 est affichée
-  « 04/05/2019 12:34 · importé le 06/12/26 » et se range à sa place chronologique.
-* **Aperçu de l'éditeur** : un tap sur la vignette ouvre « Lecture · … » avec le lecteur.
-* **Aperçu du montage complet** : bouton « Aperçu » → les extraits sont enchaînés dans le
-  lecteur (playlist ExoPlayer avec clipping), durée totale affichée, sans aucun rendu.
-* **Après fusion** : fenêtre « Montage enregistré » avec tags + album pour le montage et la
-  case « Ranger les 2 clips utilisés dans l'album « trash_edited » » (cochée par défaut) ;
-  appliqué → album **trash_edited** créé avec les clips d'origine (vérifié : 3 albums,
-  trash_edited = 2 médias, 11 médias au total). Une troisième case cochée par défaut,
-  « Et les retirer de leurs albums », les sort de tous leurs autres albums (y compris celui
-  du montage) avant de les ranger dans `trash_edited`.
-* **Tags hérités** : le champ tags du dialogue est pré-rempli avec la réunion des tags des
-  clips fusionnés (« Tags repris des clips fusionnés (modifiables) »), librement modifiable
-  avant d'appliquer — vérifié : montage sorti avec « tagtest, vacancesvacances ».
-* **Clips nettoyés** : seconde case « Et leur retirer leurs autres tags » (cochée par
-  défaut) → les clips sources ne gardent que le tag `trash_edited` et ne polluent plus
-  recherches/filtres — vérifié : filtre tag « tagtest » → 2 / 14 (montage + photo), le clip
-  source n'apparaît plus.
-* **Dernière image d'une vidéo** : lecteur → Infos → « Dernière image » ; la dernière frame
-  (durée − 150 ms, décodage précis) est enregistrée comme nouvelle photo chiffrée, avec les
-  tags et albums de la vidéo — vérifié : 2 images créées, 480×270 (résolution de la vidéo),
-  contenu réel (moyenne RGB 124, 11 582 couleurs, pas une frame noire).
-* **Plein écran sur une image** : un tap sur la photo masque la barre du haut et le panneau
-  d'infos (il ne reste que l'image), un second tap les ramène — vérifié par la hiérarchie UI
-  (plus aucun bouton Retour/Tags/Infos en plein écran).
-* **Verrouillage automatique** : réglé sur 30 s → 4 s en arrière-plan laisse le coffre
-  ouvert (galerie 14/14 au retour), 36 s le reverrouille (écran « Coffre verrouillé »).
-* **Masquage par défaut** : tag `trash_edited` masqué → galerie **13 / 14 médias** avec une
-  puce « 1 masqué » ; un tap sur la puce → « Masqués affichés » et 14 / 14.
-* **Remonter en haut** : après deux glissements vers le bas → bouton « Remonter en haut »
-  centré en bas (x 511-572 pour un écran de 1080) ; un tap → retour au premier média
-  (« Hier ») et le bouton disparaît.
-* **Groupement par jour** : en-têtes « Hier · 1 média » puis « Dimanche 6 décembre ·
-  12 médias », désactivation → grille continue ; taille « Grand » → 2 colonnes de 524 px,
-  « Normal » → 3 colonnes de 346 px (mesuré dans la hiérarchie UI de l'émulateur).
-* **Visages désactivables** : Réglages → off → l'onglet Visages disparaît (barre réduite à
-  Albums + Galerie) ; réactivation → l'onglet revient.
-* **Défilement** : après lecture d'un média, le retour conserve la position de la grille.
-* **Visages multi-sélection** : seuil à 0,84 + « Regrouper à nouveau » → 4 personnes ;
-  appui long sur deux d'entre elles → barre d'actions (« 2 personnes sélectionnées »,
-  « 2 médias concernés ») ; « Fusionner » → 3 personnes.
-* Non vérifié : rendu visuel exact (l'émulateur était sans écran, donc pas de capture),
-  et le comportement sur un vrai téléphone avec de gros volumes.
+* `gradlew assembleDebug` and the unit tests pass (including backup encryption round-trip,
+  streaming decryption and rejection of a wrong password).
+* On an Android 14 emulator: PIN creation, lock/unlock, import of 5 photos + 1 video via
+  the system picker, thumbnails, detail, bulk tags, search, face detection (1 person
+  clustered from 2 portraits), renaming, automatic album creation, video playback from the
+  encrypted container.
+* **Share** from the Files app to Cryptery: code screen with "1 media received by share",
+  then automatic import after unlocking.
+* **Editing**: 2 selected videos → ordered editor (oldest → newest), split of the first
+  clip in two, merge of the 3 clips → new encrypted media of 0:07, played immediately in
+  the player (H.264 decoded from the container).
+* **Video player**: opens without the bottom info panel (player controls stay
+  accessible); the panel opens with "Info". On an image, it stays displayed.
+* **Back button**: detail → gallery, then stays in the app (activity still in foreground);
+  back from the editor → previous screen.
+* **Post-import assistant**: after an import, the window opens; a click on a suggested tag +
+  "New album…" + name + "Apply" creates the album and applies the tag (verified: 2 albums,
+  search finding the media by its tag).
+* **Drag selection**: long press on the 1st media then drag right → 3 selected; from a
+  full selection (9), the same gesture removes 3 (6 remaining).
+* **Advanced filters**: exclusion of the tag "vacances…" → 3 / 9 media, "≠ vacances…" chip
+  displayed and "Filters (1)" badge.
+* **Duration filter**: "more than 5 s" → 2 / 11 media (the two edits of 0:07 and 0:10),
+  "Video >= 5s" chip; unit test covering more than / less than / range.
+* **Split preview**: editor opened on a video → preview thumbnail at the slider instant,
+  then "Split" → "Frame at 0:01" in the split window.
+* **Albums**: "New album" button always visible at the top of the list; in the post-import
+  assistant, "＋ New album…" is the **first** item of the menu, with an album search field
+  and newest-first sorting. **Tags** tab: the tag "vacances…" appears as an automatic album
+  (6 media) and opening it filters the gallery (6 / 10).
+* **Original dates**: a photo whose EXIF says 2019 is displayed "04/05/2019 12:34 ·
+  imported on 06/12/26" and is sorted at its chronological place.
+* **Editor preview**: a tap on the thumbnail opens "Playback · …" with the player.
+* **Full edit preview**: "Preview" button → clips are chained in the player (ExoPlayer
+  playlist with clipping), total duration displayed, without any rendering.
+* **After merge**: "Edit saved" window with tags + album for the edit and the checkbox
+  "Move the 2 used clips into the album `trash_edited`" (checked by default); applied →
+  album **trash_edited** created with the original clips (verified: 3 albums,
+  trash_edited = 2 media, 11 media total). A third checkbox checked by default, "And remove
+  them from their albums", removes them from all their other albums (including the edit's
+  album) before moving them to `trash_edited`.
+* **Inherited tags**: the dialog's tag field is pre-filled with the union of the merged
+  clips' tags ("Tags inherited from merged clips (editable)"), freely editable before
+  applying — verified: edit saved with "tagtest, vacancesvacances".
+* **Cleaned clips**: second checkbox "And remove their other tags" (checked by default) →
+  source clips only keep the `trash_edited` tag and stop polluting searches/filters —
+  verified: tag filter "tagtest" → 2 / 14 (edit + photo), the source clip no longer appears.
+* **Last frame of a video**: player → Info → "Last frame"; the last frame (duration − 150 ms,
+  precise decoding) is saved as a new encrypted photo, with the video's tags and albums —
+  verified: 2 images created, 480×270 (video resolution), real content (average RGB 124,
+  11,582 colours, not a black frame).
+* **Full screen on an image**: a tap on the photo hides the top bar and the info panel (only
+  the image remains), a second tap brings them back — verified via the UI hierarchy (no
+  Back/Tags/Info buttons left in full screen).
+* **Automatic lock**: set to 30 s → 4 s in the background leaves the vault open (gallery
+  14/14 on return), 36 s locks it again ("Vault locked" screen).
+* **Default hiding**: tag `trash_edited` hidden → gallery **13 / 14 media** with a
+  "1 hidden" chip; a tap on the chip → "Hidden shown" and 14 / 14.
+* **Back to top**: after two downward swipes → "Back to top" button centred at the bottom
+  (x 511-572 for a 1080 screen); a tap → back to the first media ("Yesterday") and the
+  button disappears.
+* **Day grouping**: "Yesterday · 1 media" then "Sunday 6 December · 12 media" headers;
+  disabling → continuous grid; "Large" size → 2 columns of 524 px, "Normal" → 3 columns of
+  346 px (measured in the emulator's UI hierarchy).
+* **Faces can be disabled**: Settings → off → the Faces tab disappears (bar reduced to
+  Albums + Gallery); re-enabling → the tab comes back.
+* **Scrolling**: after viewing a media, going back preserves the grid position.
+* **Faces multi-selection**: threshold 0.84 + "Re-cluster" → 4 people; long press on two of
+  them → action bar ("2 people selected", "2 media concerned"); "Merge" → 3 people.
+* **Encrypted backup**: unit test writes a 200 KB payload, decrypts it chunk by chunk with
+  the password, checks the streaming reader output matches, and checks a wrong password is
+  rejected.
+* Not verified: exact visual rendering (the emulator had no screen, so no screenshots), the
+  backup/restore end-to-end run on a real device, and behaviour on a real phone with large
+  volumes.
 
-## Limites connues / pistes
+## Known limitations / ideas
 
-* Le montage ré-encode (pas de copie de flux) : sur un long montage, c'est lent et cela
-  peut réduire la qualité. Vivement une option « copie sans ré-encodage » quand les
-  clips partagent le même codec.
-* Les médias partagés restent aussi dans la galerie d'origine (les supprimer demanderait
-  une permission système ; ce n'est pas fait).
-
-* Pas de déverrouillage biométrique (ajoutable : emballer la DEK avec une clé Keystore
+* Editing re-encodes (no stream copy): on a long edit it's slow and can reduce quality.
+  A "copy without re-encoding" option would be welcome when clips share the same codec.
+* Shared media also remain in the original gallery (deleting them would require a system
+  permission; it's not done).
+* No biometric unlock (addable: wrap the DEK with a Keystore key using
   `setUserAuthenticationRequired`).
-* Import par lots limité à la limite du sélecteur système (souvent 150 par session).
-* Les vidéos ne sont analysées que sur une image (1 s) pour les visages.
-* Pas de tri/dédoublonnage par date EXIF ni de « corbeille ».
-* Sauvegarde impossible par design : `android:allowBackup="false"`. Perdre le téléphone
-  ou le PIN = perdre les fichiers (c'est le principe).
+* Batch import is limited to the system picker's limit (often 150 per session).
+* Videos are only analysed on a single frame (1 s) for faces.
+* No EXIF-date sorting/deduplication nor "trash".
+* Android system backup is disabled by design: `android:allowBackup="false"`. Use the
+  encrypted backup/restore to move data to another phone; losing the phone or the password
+  means losing the backup file (that's the principle).
