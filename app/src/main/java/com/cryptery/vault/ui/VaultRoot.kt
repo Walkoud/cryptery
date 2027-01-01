@@ -149,6 +149,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     val hiddenTags by repo.hiddenTags.collectAsStateWithLifecycle()
     val hiddenAlbumIds by repo.hiddenAlbumIds.collectAsStateWithLifecycle()
     var showHidden by remember { mutableStateOf(false) }
+    var feedChrome by remember { mutableStateOf(false) }
 
     val filtered = remember(data, filters) { Search.apply(data.items, filters, data) }
     // Masquage par defaut : uniquement quand rien n'est explicitement demande
@@ -306,7 +307,9 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
-                if (selected.isNotEmpty()) {
+                if (tab == 3 && !feedChrome) {
+                    // Flux vidéo plein écran : aucune barre tant qu'on n'a pas touché l'écran.
+                } else if (selected.isNotEmpty()) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -416,7 +419,9 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                 }
             },
             bottomBar = {
-                if (selected.isNotEmpty()) {
+                if (tab == 3 && !feedChrome) {
+                    // Flux vidéo plein écran : barre du bas masquée.
+                } else if (selected.isNotEmpty()) {
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
                         Row(
                             modifier = Modifier
@@ -469,7 +474,10 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         }
                         NavigationBarItem(
                             selected = tab == 3,
-                            onClick = { tab = 3 },
+                            onClick = {
+                                feedChrome = false
+                                tab = 3
+                            },
                             icon = { Icon(Icons.Filled.Movie, contentDescription = null) },
                             label = { Text("Vidéos", fontSize = 10.sp) }
                         )
@@ -477,7 +485,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                 }
             },
             floatingActionButton = {
-                if (selected.isEmpty()) {
+                if (selected.isEmpty() && tab != 3) {
                     FloatingActionButton(
                         onClick = {
                             if (tab == 0) {
@@ -556,6 +564,8 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                             allTags = allTags,
                             albums = data.albums,
                             filters = videoFilters,
+                            chromeVisible = feedChrome,
+                            onToggleChrome = { feedChrome = !feedChrome },
                             onFiltersChange = { videoFilters = it },
                             onOpen = { detailId = it }
                         )

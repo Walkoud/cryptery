@@ -92,6 +92,8 @@ fun VideoFeedScreen(
     allTags: List<String>,
     albums: List<Album>,
     filters: Filters,
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
     onFiltersChange: (Filters) -> Unit,
     onOpen: (String) -> Unit
 ) {
@@ -128,20 +130,22 @@ fun VideoFeedScreen(
             FeedVideoPage(
                 repo = repo,
                 item = item,
-                albumNames = albums.associate { it.id to it.name },
                 active = active,
+                chromeVisible = chromeVisible,
+                onToggleChrome = onToggleChrome,
                 onOpen = { onOpen(item.id) }
             )
         }
 
-        // Barre de filtres superposée, en haut.
-        Column(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .background(Color(0x66000000))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
+        // Barre de filtres superposée, uniquement quand l'interface est visible.
+        if (chromeVisible) {
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(Color(0x66000000))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -194,6 +198,7 @@ fun VideoFeedScreen(
                 fontSize = 10.sp,
                 modifier = Modifier.padding(start = 6.dp, top = 2.dp)
             )
+            }
         }
     }
 
@@ -232,8 +237,9 @@ private fun RemovableChip(label: String, onRemove: () -> Unit) {
 private fun FeedVideoPage(
     repo: Repo,
     item: MediaItem,
-    albumNames: Map<String, String>,
     active: Boolean,
+    chromeVisible: Boolean,
+    onToggleChrome: () -> Unit,
     onOpen: () -> Unit
 ) {
     var paused by remember(item.id) { mutableStateOf(false) }
@@ -281,12 +287,15 @@ private fun FeedVideoPage(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Appui = lecture / pause.
+        // Appui au centre = afficher / masquer l'interface ; double appui = lecture / pause.
         Box(
             Modifier
                 .fillMaxSize()
                 .pointerInput(item.id) {
-                    detectTapGestures { paused = !paused }
+                    detectTapGestures(
+                        onTap = { onToggleChrome() },
+                        onDoubleTap = { paused = !paused }
+                    )
                 }
         )
 
@@ -303,73 +312,44 @@ private fun FeedVideoPage(
             )
         }
 
-        // Infos du média en bas + accès à la fiche complète.
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        item.name,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        formatDuration(item.durationMs) + " · " +
-                            SimpleDateFormat("dd/MM/yyyy", Locale.FRENCH)
-                                .format(Date(item.dateMs)),
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 11.sp
-                    )
-                }
-                IconButton(
-                    onClick = onOpen,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0x66000000))
-                ) {
-                    Icon(
-                        Icons.Filled.Info,
-                        contentDescription = "Ouvrir la fiche",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            val albumLabels = item.albumIds.mapNotNull { albumNames[it] }
-            if (item.tags.isNotEmpty() || albumLabels.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    albumLabels.forEach { label ->
+        // Infos du média en bas + accès à la fiche complète (interface visible seulement).
+        if (chromeVisible) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "Album · $label",
+                            item.name,
                             color = Color.White,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0x99000000))
-                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            formatDuration(item.durationMs) + " · " +
+                                SimpleDateFormat("dd/MM/yyyy", Locale.FRENCH)
+                                    .format(Date(item.dateMs)),
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 11.sp
                         )
                     }
-                    item.tags.forEach { tag ->
-                        Text(
-                            "#$tag",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0x99000000))
-                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                    IconButton(
+                        onClick = onOpen,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0x66000000))
+                    ) {
+                        Icon(
+                            Icons.Filled.Info,
+                            contentDescription = "Ouvrir la fiche",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
