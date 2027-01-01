@@ -92,6 +92,116 @@ fun TextPromptDialog(
     )
 }
 
+/** Choix du mot de passe de la sauvegarde complète (fichier unique chiffré). */
+@Composable
+fun BackupPasswordDialog(
+    itemCount: Int,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    val tooShort = password.length < 4
+    val mismatch = confirm.isNotEmpty() && password != confirm
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sauvegarder tout (chiffré)") },
+        text = {
+            Column {
+                Text(
+                    "Crée un seul fichier chiffré (AES-256-GCM) contenant les $itemCount " +
+                        "médias et toutes les métadonnées : albums, tags, descriptions, " +
+                        "personnes et visages. Le fichier est protégé par le mot de passe " +
+                        "choisi ci-dessous.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Mot de passe de la sauvegarde") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it },
+                    label = { Text("Confirmer le mot de passe") },
+                    singleLine = true,
+                    isError = mismatch,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (mismatch) {
+                    Text(
+                        "Les mots de passe ne correspondent pas",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                } else if (tooShort && password.isNotEmpty()) {
+                    Text(
+                        "4 caractères minimum",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password) },
+                enabled = !tooShort && password == confirm
+            ) { Text("Sauvegarder") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+    )
+}
+
+/** Mot de passe d'une sauvegarde à restaurer. */
+@Composable
+fun RestorePasswordDialog(
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Restaurer une sauvegarde") },
+        text = {
+            Column {
+                Text(
+                    "ATTENTION : le contenu actuel du coffre (médias, albums, tags, " +
+                        "personnes) sera remplacé par celui de la sauvegarde. Entrez le mot " +
+                        "de passe choisi lors de la création du fichier .cryptery.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Mot de passe de la sauvegarde") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password) },
+                enabled = password.isNotEmpty()
+            ) { Text("Restaurer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+    )
+}
+
 /** Ajout / retrait de tags en masse sur la sélection. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -196,11 +306,28 @@ fun AlbumPickerDialog(
     onNewAlbum: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var search by remember { mutableStateOf("") }
+    val visibleAlbums = remember(albums, search) {
+        val q = com.cryptery.vault.data.Search.fold(search).trim()
+        albums
+            .sortedByDescending { it.createdAt }
+            .filter { q.isEmpty() || com.cryptery.vault.data.Search.fold(it.name).contains(q) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Album · $count média${if (count > 1) "s" else ""}") },
         text = {
             Column {
+                if (albums.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        label = { Text("Chercher un album") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 // Liste défilante des albums (peut être longue).
                 Column(
                     Modifier
@@ -214,8 +341,15 @@ fun AlbumPickerDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
+                    } else if (visibleAlbums.isEmpty()) {
+                        Text(
+                            "Aucun album trouvé.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
                     }
-                    albums.forEach { album ->
+                    visibleAlbums.forEach { album ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

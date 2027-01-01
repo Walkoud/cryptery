@@ -1,5 +1,6 @@
 package com.cryptery.vault.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -113,43 +113,83 @@ fun PostImportDialog(
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Box {
-                    TextButton(onClick = { albumMenu = true }) {
-                        Icon(
-                            Icons.Filled.Folder,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            when {
-                                showNewAlbum -> "Nouvel album"
-                                selectedAlbumName != null -> "Album : $selectedAlbumName"
-                                else -> "Ajouter à un album…"
-                            },
-                            fontSize = 13.sp
-                        )
-                    }
-                    DropdownMenu(expanded = albumMenu, onDismissRequest = { albumMenu = false }) {
-                        // En premier : toujours visible, meme avec beaucoup d'albums.
-                        DropdownMenuItem(
-                            text = { Text("＋ Nouvel album…", fontSize = 13.sp) },
-                            onClick = {
-                                showNewAlbum = true
-                                albumId = null
-                                albumMenu = false
-                            }
-                        )
-                        androidx.compose.material3.HorizontalDivider()
-                        albums.forEach { album ->
-                            DropdownMenuItem(
-                                text = { Text(album.name, fontSize = 13.sp) },
-                                onClick = {
-                                    albumId = album.id
-                                    showNewAlbum = false
+                var albumSearch by remember { mutableStateOf("") }
+                val visibleAlbums = remember(albums, albumSearch) {
+                    val q = com.cryptery.vault.data.Search.fold(albumSearch).trim()
+                    albums
+                        .sortedByDescending { it.createdAt }
+                        .filter { q.isEmpty() || com.cryptery.vault.data.Search.fold(it.name).contains(q) }
+                }
+                TextButton(onClick = { albumMenu = !albumMenu }) {
+                    Icon(
+                        Icons.Filled.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when {
+                            showNewAlbum -> "Nouvel album"
+                            selectedAlbumName != null -> "Album : $selectedAlbumName"
+                            else -> "Ajouter à un album…"
+                        },
+                        fontSize = 13.sp
+                    )
+                }
+                if (albumMenu) {
+                    OutlinedTextField(
+                        value = albumSearch,
+                        onValueChange = { albumSearch = it },
+                        label = { Text("Chercher un album") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showNewAlbum = true
+                                    albumId = null
                                     albumMenu = false
                                 }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("＋ Nouvel album…", fontSize = 13.sp)
+                        }
+                        HorizontalDivider()
+                        if (visibleAlbums.isEmpty()) {
+                            Text(
+                                "Aucun album trouvé",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 10.dp)
                             )
+                        }
+                        visibleAlbums.forEach { album ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        albumId = album.id
+                                        showNewAlbum = false
+                                        albumMenu = false
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    album.name,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (album.id == albumId) androidx.compose.ui.text.font.FontWeight.SemiBold else null
+                                )
+                            }
                         }
                     }
                 }

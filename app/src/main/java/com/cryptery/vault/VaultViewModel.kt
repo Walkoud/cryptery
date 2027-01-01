@@ -203,6 +203,44 @@ class VaultViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Restaure une sauvegarde complète (remplace le coffre actuel). */
+    fun restoreBackup(uri: Uri, password: String) {
+        val r = repo ?: return
+        val chars = password.toCharArray()
+        viewModelScope.launch {
+            progress = 0 to 1
+            val ok = r.restoreFullBackup(uri, chars) { done, total -> progress = done to total }
+            progress = null
+            chars.fill('\u0000')
+            message = if (ok) {
+                "Sauvegarde restaurée"
+            } else {
+                "Mot de passe incorrect ou sauvegarde invalide"
+            }
+        }
+    }
+
+    /** Sauvegarde complète du coffre dans un seul fichier chiffré par mot de passe. */
+    fun exportBackup(password: String) {
+        val r = repo ?: return
+        if (password.length < 4) {
+            message = "Mot de passe trop court (4 caractères minimum)"
+            return
+        }
+        val chars = password.toCharArray()
+        viewModelScope.launch {
+            progress = 0 to 1
+            val name = r.exportFullBackup(chars) { done, total -> progress = done to total }
+            progress = null
+            chars.fill('\u0000')
+            message = if (name != null) {
+                "Sauvegarde chiffrée créée : $name (Téléchargements/Cryptery)"
+            } else {
+                "Échec de la sauvegarde"
+            }
+        }
+    }
+
     /** Extrait la derniere image d'une video et l'ajoute au coffre. */
     fun extractLastFrame(id: String) {
         val r = repo ?: return

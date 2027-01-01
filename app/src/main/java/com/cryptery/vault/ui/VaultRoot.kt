@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sell
@@ -108,6 +110,8 @@ sealed interface AppDialog {
     data class Settings(val dummy: Int = 0) : AppDialog
     data object ClearAll : AppDialog
     data object About : AppDialog
+    data object Backup : AppDialog
+    data class RestorePassword(val uri: android.net.Uri) : AppDialog
 }
 
 private data class PostMergeState(
@@ -129,6 +133,7 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
 
     var tab by rememberSaveable { mutableIntStateOf(1) }
     var filters by remember { mutableStateOf(Filters()) }
+    var videoFilters by remember { mutableStateOf(Filters(kind = com.cryptery.vault.data.KindFilter.VIDEOS)) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var detailId by remember { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<AppDialog?>(null) }
@@ -163,6 +168,9 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
         }
     }
     val hiddenCount = if (hideActive) filtered.size - visible.size else 0
+    val videos = remember(data, videoFilters) {
+        Search.apply(data.items, videoFilters, data).filter { it.isVideo }
+    }
     val allTags = remember(data) {
         data.items.flatMap { it.tags }
             .groupingBy { it }
@@ -187,6 +195,12 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
     ) { uris ->
         LockGuard.end()
         if (uris.isNotEmpty()) vm.importUris(uris)
+    }
+    val restorePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        LockGuard.end()
+        if (uri != null) dialog = AppDialog.RestorePassword(uri)
     }
 
     val context = LocalContext.current
@@ -365,6 +379,23 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                                         }
                                     )
                                     DropdownMenuItem(
+                                        text = { Text("Sauvegarder tout (chiffré)") },
+                                        leadingIcon = { Icon(Icons.Filled.Backup, contentDescription = null) },
+                                        onClick = {
+                                            menu = false
+                                            dialog = AppDialog.Backup
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Restaurer une sauvegarde") },
+                                        leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
+                                        onClick = {
+                                            menu = false
+                                            LockGuard.begin()
+                                            restorePicker.launch(arrayOf("*/*"))
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Vider le coffre") },
                                         onClick = {
                                             menu = false
@@ -436,6 +467,12 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                                 label = { Text("Visages", fontSize = 10.sp) }
                             )
                         }
+                        NavigationBarItem(
+                            selected = tab == 3,
+                            onClick = { tab = 3 },
+                            icon = { Icon(Icons.Filled.Movie, contentDescription = null) },
+                            label = { Text("Vidéos", fontSize = 10.sp) }
+                        )
                     }
                 }
             },
@@ -512,7 +549,17 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                         onOpen = { detailId = it }
                     )
 
-                    else -> FacesScreen(
+                    else -> if (tab == 3) {
+                        VideoFeedScreen(
+                            repo = repo,
+                            items = videos,
+                            allTags = allTags,
+                            albums = data.albums,
+                            filters = videoFilters,
+                            onFiltersChange = { videoFilters = it },
+                            onOpen = { detailId = it }
+                        )
+                    } else FacesScreen(
                         repo = repo,
                         data = data,
                         threshold = threshold,
@@ -791,6 +838,23 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
                 )
             }
         }
+
+        is AppDialog.Backup -> BackupPasswordDialog(
+            itemCount = data.items.size,
+            onConfirm = { password ->
+                vm.exportBackup(password)
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
+
+        is AppDialog.RestorePassword -> RestorePasswordDialog(
+            onConfirm = { password ->
+                vm.restoreBackup(d.uri, password)
+                dialog = null
+            },
+            onDismiss = { dialog = null }
+        )
 
         is AppDialog.Settings -> AlertDialog(
             onDismissRequest = { dialog = null },

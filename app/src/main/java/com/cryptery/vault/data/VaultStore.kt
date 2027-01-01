@@ -439,6 +439,38 @@ class VaultStore(private val ctx: Context, private val key: SecretKey) {
         root.listFiles()?.sumOf { it.length() } ?: 0L
     }
 
+    // ------------------------------------------------------------ restauration
+
+    /** Dossier temporaire où sont préparés les médias d'une sauvegarde avant remplacement. */
+    fun restoreStagingDir(): File = File(ctx.cacheDir, "restore_staging").apply { mkdirs() }
+
+    fun clearRestoreStaging() {
+        restoreStagingDir().listFiles()?.forEach { it.delete() }
+    }
+
+    /** Chiffre un média déchiffré vers un fichier temporaire de restauration. */
+    suspend fun stageMedia(id: String, input: java.io.InputStream): File = withContext(Dispatchers.IO) {
+        val dest = File(restoreStagingDir(), "$id.bin")
+        VaultFormat.encrypt(input, dest, key)
+        dest
+    }
+
+    /** Remplace tous les médias du coffre par les fichiers déjà préparés dans [staged]. */
+    suspend fun replaceAllMedia(staged: Map<String, File>) = withContext(Dispatchers.IO) {
+        thumbCache.evictAll()
+        root.listFiles()?.forEach { it.delete() }
+        thumbsDir.listFiles()?.forEach { it.delete() }
+        facesDir.listFiles()?.forEach { it.delete() }
+        for ((id, file) in staged) {
+            val dest = mediaFile(id)
+            if (!file.renameTo(dest)) {
+                file.inputStream().use { ins -> dest.outputStream().use { ins.copyTo(it) } }
+                file.delete()
+            }
+        }
+        Unit
+    }
+
     // ------------------------------------------------------------ outils
 
     fun decodeImage(file: File, maxDim: Int): Bitmap? {

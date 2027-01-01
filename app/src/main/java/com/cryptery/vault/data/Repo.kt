@@ -776,6 +776,147 @@ class Repo(private val ctx: Context, private val key: SecretKey) {
             count
         }
 
+    /**
+     * Sauvegarde complète du coffre dans un seul fichier chiffré par [password] :
+     * métadonnées (albums, tags, descriptions, personnes, visages) + tous les médias.
+     * Le fichier est écrit dans Téléchargements/Cryptery (Android 10+) ou dans
+     * le dossier privé de l'application sinon.
+     */
+    suspend fun exportFullBackup(
+        password: CharArray,
+        onProgress: (Int, Int) -> Unit
+    ): String? = withContext(Dispatchers.IO) {
+        val data = state.value
+        val items = data.items
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val metadata = json.encodeToString(VaultData.serializer(), data).encodeToByteArray()
+        val name = "cryptery-backup-" +
+            SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".cryptery"
+        val temp = File(ctx.cacheDir, "backup_${UUID.randomUUID()}.tmp")
+        try {
+            com.cryptery.vault.crypto.BackupWriter(temp, password).use { w ->
+                w.writeLong(metadata.size.toLong())
+                w.write(metadata)
+                w.writeInt(items.size)
+                val chunk = ByteArray(64 * 1024)
+                items.forEachIndexed { index, item ->
+                    onProgress(index, items.size)
+                    val reader = store.openReader(item.id)
+                    if (reader == null) {
+                        // Média absent : on écrit un id vide pour signaler l'absence.
+                        w.writeInt(0)
+                        return@forEachIndexed
+                    }
+                    val idBytes = item.id.encodeToByteArray()
+                    w.writeInt(idBytes.size)
+                    w.write(idBytes)
+                    w.writeLong(reader.plainSize)
+                    com.cryptery.vault.crypto.VaultInputStream(reader).use { ins ->
+                        while (true) {
+                            val n = ins.read(chunk)
+                            if (n <= 0) break
+                            w.write(chunk, 0, n)
+                        }
+                    }
+                }
+                onProgress(items.size, items.size)
+            }
+            var saved = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/Cryptery"
+                    )
+                }
+                val uri = ctx.contentResolver.insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                )
+                if (uri != null) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        temp.inputStream().use { it.copyTo(out) }
+                    }
+                    saved = true
+                }
+            } else {
+                val dir = File(ctx.getExternalFilesDir(null), "export")
+                dir.mkdirs()
+                val out = File(dir, name)
+                temp.inputStream().use { ins -> out.outputStream().use { ins.copyTo(it) } }
+                saved = true
+            }
+            temp.delete()
+            if (saved) name else null
+        } catch (e: Exception) {
+            temp.delete()
+            null
+        }
+    }
+
+    /**
+     * Restaure une sauvegarde complète créée par [exportFullBackup]. Le contenu
+     * actuel du coffre est remplacé par celui de la sauvegarde (médias + métadonnées).
+     * Renvoie false si le mot de passe est faux ou le fichier invalide (le coffre
+     * actuel n'est alors pas modifié).
+     */
+    suspend fun restoreFullBackup(
+        uri: Uri,
+        password: CharArray,
+        onProgress: (Int, Int) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        val staged = LinkedHashMap<String, File>()
+        store.clearRestoreStaging()
+        try {
+            val raw = ctx.contentResolver.openInputStream(uri)
+                ?: return@withContext false
+            var restored: VaultData? = null
+            com.cryptery.vault.crypto.BackupInputStream(raw, password).use { ins ->
+                val metaLen = com.cryptery.vault.crypto.BackupStreams.readLong(ins)
+                if (metaLen <= 0L || metaLen > 64L * 1024 * 1024) return@withContext false
+                val metaBytes = ByteArray(metaLen.toInt())
+                com.cryptery.vault.crypto.BackupStreams.readFully(ins, metaBytes)
+                val json = kotlinx.serialization.json.Json {
+                    ignoreUnknownKeys = true
+                    encodeDefaults = true
+                }
+                val data = json.decodeFromString(
+                    VaultData.serializer(), metaBytes.decodeToString()
+                )
+                val count = com.cryptery.vault.crypto.BackupStreams.readInt(ins)
+                if (count < 0 || count > 1_000_000) return@withContext false
+                for (i in 0 until count) {
+                    onProgress(i, count)
+                    val idLen = com.cryptery.vault.crypto.BackupStreams.readInt(ins)
+                    if (idLen == 0) continue
+                    if (idLen < 1 || idLen > 256) return@withContext false
+                    val idBytes = ByteArray(idLen)
+                    com.cryptery.vault.crypto.BackupStreams.readFully(ins, idBytes)
+                    val id = String(idBytes, Charsets.UTF_8)
+                    val size = com.cryptery.vault.crypto.BackupStreams.readLong(ins)
+                    if (size < 0L) return@withContext false
+                    val limited = com.cryptery.vault.crypto.LimitedInputStream(ins, size)
+                    val file = store.stageMedia(id, limited)
+                    if (limited.remaining() != 0L) return@withContext false
+                    staged[id] = file
+                }
+                restored = data
+            }
+            val data = restored ?: return@withContext false
+            onProgress(data.items.size, data.items.size)
+            store.replaceAllMedia(staged)
+            staged.clear()
+            meta.update { data }
+            true
+        } catch (e: Exception) {
+            false
+        } finally {
+            staged.values.forEach { it.delete() }
+            store.clearRestoreStaging()
+        }
+    }
+
     fun close() {
         faceEngine.close()
     }
