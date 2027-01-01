@@ -169,8 +169,13 @@ fun VaultRoot(vm: VaultViewModel, repo: Repo) {
         }
     }
     val hiddenCount = if (hideActive) filtered.size - visible.size else 0
-    val videos = remember(data, videoFilters) {
-        Search.apply(data.items, videoFilters, data).filter { it.isVideo }
+    val videos = remember(data, videoFilters, hiddenTags, hiddenAlbumIds) {
+        val lowerHiddenTags = hiddenTags.map { it.lowercase() }.toSet()
+        Search.apply(data.items, videoFilters, data).filter { item ->
+            item.isVideo &&
+                item.tags.none { it.lowercase() in lowerHiddenTags } &&
+                item.albumIds.none { it in hiddenAlbumIds }
+        }
     }
     val allTags = remember(data) {
         data.items.flatMap { it.tags }
